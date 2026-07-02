@@ -14,7 +14,7 @@ namespace PieceSolver
     sealed class MeshView : IDisposable
     {
         int _vao, _vboPos, _vboNrm, _vboFaceN, _ebo, _prog;
-        int _uMvp, _uView, _uNormalMat, _uMatcap, _uHasMatcap, _uSharpness, _uFacetExp, _uEdge, _uEdgeColor, _uUseFaceN;
+        int _uMvp, _uView, _uNormalMat, _uMatcap, _uHasMatcap, _uSharpness, _uFacetExp, _uEdge, _uEdgeColor, _uUseFaceN, _uTint;
         bool _useFaceN;       // last Upload supplied a per-face normal (@3) — n-gon/PQ mesh; faceting blends to it
         int _uNoise, _uLicMode, _uNoiseFreq, _uLicStep, _uFieldMax, _uLicStrength, _uLicTaps, _uCurvMin, _uCurvMax;
         int _uNeutral, _uEnv, _uHasShade, _uUseMatcap, _uShine;   // Shine: neutral+environment default-shading blend
@@ -65,7 +65,7 @@ namespace PieceSolver
         public bool ShowCreases = false;                                  // overlay proposed piece-boundary creases
         public Vector3 CreaseColor = OpenColor.Gray7;   // open-color Gray 7 (#495057)
         int _creaseVao, _creaseVbo, _creaseCount;                         // GL_LINES buffer for proposed creases
-        int _ribbonVao, _ribbonVbo, _ribbonCount;                         // filled-triangle buffer for the seam-gap ribbon
+        int _ribbonVao, _ribbonVbo, _ribbonVboNrm, _ribbonCount;          // filled-triangle buffer (pos + face normals) for the seam-gap ribbon
         public bool ShowSeamGaps = true;                                  // overlay the red seam-gap ribbon (Free-float developed view)
         public Vector3 SeamGapColor = OpenColor.Red2;                     // open-color Red 2 (#ffc9c9) — the error colour
 
@@ -119,6 +119,7 @@ uniform sampler2D uEnv;       // default shading: environment-map matcap
 uniform int uHasShade;        // the neutral+env pair is loaded
 uniform int uUseMatcap;       // Advanced: sample the picked matcap instead of the neutral+Shine blend
 uniform float uShine;         // neutral(0) -> environment(1)
+uniform vec3 uTint;           // final surface tint — Red 2 for the seam-gap ribbon; (1,1,1) = no tint otherwise
 
 void main() {
     if (uEdge == 1) { FragColor = vec4(uEdgeColor, 1.0); return; }
@@ -173,7 +174,7 @@ void main() {
         }
         surf *= grain;                                                  // curvature-modulated ruling hairs
     }
-    FragColor = vec4(surf, 1.0);
+    FragColor = vec4(surf * uTint, 1.0);
 }";
 
         public void EnsureProgram()
@@ -190,6 +191,7 @@ void main() {
             _uUseFaceN = GL.GetUniformLocation(_prog, "uUseFaceN");
             _uEdge = GL.GetUniformLocation(_prog, "uEdge");
             _uEdgeColor = GL.GetUniformLocation(_prog, "uEdgeColor");
+            _uTint = GL.GetUniformLocation(_prog, "uTint");
             _uNoise = GL.GetUniformLocation(_prog, "uNoise");
             _uLicMode = GL.GetUniformLocation(_prog, "uLicMode");
             _uNoiseFreq = GL.GetUniformLocation(_prog, "uNoiseFreq");
@@ -630,12 +632,26 @@ void main() {
             EnsureProgram();
             _ribbonCount = posF == null ? 0 : posF.Length / 3;
             if (_ribbonCount == 0) return;
-            if (_ribbonVao == 0) { _ribbonVao = GL.GenVertexArray(); _ribbonVbo = GL.GenBuffer(); }
+            // Flat per-triangle face normals (replicated to the 3 verts) so the ribbon shades via the matcap path.
+            var nrm = new float[posF.Length];
+            for (int t = 0; t + 8 < posF.Length; t += 9)
+            {
+                float ux = posF[t + 3] - posF[t], uy = posF[t + 4] - posF[t + 1], uz = posF[t + 5] - posF[t + 2];
+                float vx = posF[t + 6] - posF[t], vy = posF[t + 7] - posF[t + 1], vz = posF[t + 8] - posF[t + 2];
+                float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                float len = (float)System.Math.Sqrt(nx * nx + ny * ny + nz * nz); if (len > 1e-20f) { nx /= len; ny /= len; nz /= len; }
+                for (int k = 0; k < 3; k++) { nrm[t + k * 3] = nx; nrm[t + k * 3 + 1] = ny; nrm[t + k * 3 + 2] = nz; }
+            }
+            if (_ribbonVao == 0) { _ribbonVao = GL.GenVertexArray(); _ribbonVbo = GL.GenBuffer(); _ribbonVboNrm = GL.GenBuffer(); }
             GL.BindVertexArray(_ribbonVao);
             GL.BindBuffer(BufferTarget.ArrayBuffer, _ribbonVbo);
             GL.BufferData(BufferTarget.ArrayBuffer, posF.Length * sizeof(float), posF, BufferUsageHint.DynamicDraw);
             GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
             GL.EnableVertexAttribArray(0);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _ribbonVboNrm);
+            GL.BufferData(BufferTarget.ArrayBuffer, nrm.Length * sizeof(float), nrm, BufferUsageHint.DynamicDraw);
+            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
+            GL.EnableVertexAttribArray(1);
             GL.BindVertexArray(0);
         }
 
@@ -661,6 +677,7 @@ void main() {
             }
             // Shine default-shading pair (neutral unit 2, environment unit 3 — clear of matcap@0/noise@1).
             GL.Uniform1(_uShine, Shine);
+            GL.Uniform3(_uTint, 1f, 1f, 1f);   // no tint for the mesh + overlays; the seam-gap ribbon overrides to Red 2
             GL.Uniform1(_uUseMatcap, UseMatcap ? 1 : 0);
             GL.Uniform1(_uHasShade, (_hasNeutral && _hasEnv) ? 1 : 0);
             GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, _texNeutral); GL.Uniform1(_uNeutral, 2);
@@ -745,9 +762,12 @@ void main() {
             if (ShowSeamGaps && _ribbonCount > 0)
             {
                 GL.BindVertexArray(_ribbonVao);
-                GL.Uniform1(_uEdge, 1);
-                GL.Uniform3(_uEdgeColor, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);
+                GL.Uniform1(_uEdge, 0);        // shade through the matcap/Shine path (the pieces' material look)
+                GL.Uniform1(_uUseFaceN, 0);    // use the supplied per-vertex face normal
+                GL.Uniform1(_uLicMode, 0);     // no ruling grain on the ribbon
+                GL.Uniform3(_uTint, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);   // tint the shaded surface Red 2
                 GL.DrawArrays(PrimitiveType.Triangles, 0, _ribbonCount);
+                GL.Uniform3(_uTint, 1f, 1f, 1f);
             }
             GL.BindVertexArray(0);
         }
