@@ -278,7 +278,7 @@ namespace PieceSolver
             {
                 if (e.PropertyName == nameof(SimSettings.Facet) || e.PropertyName == nameof(SimSettings.FacetExp)
                     || e.PropertyName == nameof(SimSettings.Shine) || e.PropertyName == nameof(SimSettings.UseMatcap)
-                    || e.PropertyName == nameof(SimSettings.InsetWidthFrac)) _gl?.InvalidateVisual();
+                    || e.PropertyName == nameof(SimSettings.InsetWidthFrac) || e.PropertyName == nameof(SimSettings.ShowSeamGaps)) _gl?.InvalidateVisual();
                 else if (e.PropertyName == nameof(SimSettings.MeshIndex) || e.PropertyName == nameof(SimSettings.AssetSet)) OnMeshIndexChanged();
                 else if (e.PropertyName == nameof(SimSettings.CreaseAngleDeg))
                 {
@@ -582,6 +582,7 @@ namespace PieceSolver
         PlanktonMesh _ribbonAuthoring;   // welded authoring mesh (its cross-piece edges are the seams) for the seam-gap ribbon
         int[] _ribbonUnweldVMap;         // develop-mesh vertex -> authoring vertex, for the ribbon's per-piece dev map
         float[] _seamRibbon;             // seam-gap ribbon: flat triangle positions (xyz), drawn Red 2; null = none
+        bool _ribbonDirty;               // _seamRibbon changed (post-bake) -> re-upload to the renderer in OnRender
 
         // ---- fixed B-spline seam edges (bent-wire pins) ----
         bool[] _pinned;        // per-vertex: true where pinned to a seam wire (Dirichlet during the solve)
@@ -799,7 +800,7 @@ namespace PieceSolver
                 _session = authoring;                            // restore the authoring session (Pattern still coupled to it)
                 UploadForDisplay();                              // Display==Developed (set above) => governed _developed; else authoring
                 if (_hasFlat && _flatRenderer != null && _flat != null) { _flatRenderer.Upload(_flat); PlaceFlat(); }
-                _meshDirty = false; _rulingsDirty = true;     // mesh just uploaded; recompute rulings if shown
+                _meshDirty = false; _rulingsDirty = true; _ribbonDirty = true;     // mesh just uploaded; recompute rulings + re-upload the seam-gap ribbon
                 RefreshSeamDisplay();
                 if (!double.IsNaN(_bakeStrain)) _sim.StrainPct = _bakeStrain;
                 Title = "PieceSolver — " + (_bakeToken.IsCancellationRequested ? "cancelled · " : "") + _bakeSummary;
@@ -2246,6 +2247,12 @@ namespace PieceSolver
                 else _renderer.ClearPieces();
                 _pieceDirty = false;
             }
+            // seam-gap ribbon (staged after a bake; GL thread). null/empty -> count 0 -> nothing drawn.
+            if (_ribbonDirty && !_baking && _renderer != null)
+            {
+                _renderer.SetSeamRibbon(_seamRibbon);
+                _ribbonDirty = false;
+            }
 
             // re-upload when the mesh changed (run / subdivide / reset / load) or shading toggled;
             // re-fit the camera after a load (new bounds). Upload time feeds the perf readout.
@@ -2321,6 +2328,8 @@ namespace PieceSolver
                 _renderer.Sharpness = (float)_sim.Facet; _renderer.FacetExp = (float)_sim.FacetExp;   // Facet -> shader
                 _renderer.Shine = (float)_sim.Shine; _renderer.UseMatcap = _sim.UseMatcap;            // Shine shading
                 _renderer.ShowCreases = _creaseCount > 0;                                          // proposed-crease overlay
+                _renderer.ShowSeamGaps = _sim.ShowSeamGaps && _view.Display == DisplaySource.Developed;   // red seam-gap ribbon: Developed view only, toggle-gated
+
                 _renderer.ShowPieces = _view.Display == DisplaySource.Pieces; _renderer.InsetWidth = (float)_sim.InsetWidthFrac * Math.Max(1e-4f, _renderer.Radius);   // per-piece view; live inset width (world-relative)
                 // Surface-LIC field (modulates the matcap). Recompute only when the mesh/mode changed.
                 _renderer.LicMode = _sim.ShowRuling ? 1 : 0;

@@ -183,6 +183,11 @@ namespace PieceSolver
         bool _showRuling;
         public bool ShowRuling { get => _showRuling; set => Set(ref _showRuling, value); }
 
+        // Seam-gap ribbon (display): overlay the red bridging mesh over Free-float seam gaps (SEAM-GAP-RIBBON.md).
+        // Default ON — self-hiding where seams close, so it only shows real error.
+        bool _showSeamGaps = true;
+        public bool ShowSeamGaps { get => _showSeamGaps; set => Set(ref _showSeamGaps, value); }
+
         // LIC grain tuning (applies to BOTH Ruling and Gradient modes). All three feed shader uniforms
         // pushed every frame, so they retune live with no shader recompile.
         double _licGrain = 10.0;    // grain fineness: noise tiles across the model (higher = finer hairs)

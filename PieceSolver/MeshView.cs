@@ -65,6 +65,9 @@ namespace PieceSolver
         public bool ShowCreases = false;                                  // overlay proposed piece-boundary creases
         public Vector3 CreaseColor = OpenColor.Gray7;   // open-color Gray 7 (#495057)
         int _creaseVao, _creaseVbo, _creaseCount;                         // GL_LINES buffer for proposed creases
+        int _ribbonVao, _ribbonVbo, _ribbonCount;                         // filled-triangle buffer for the seam-gap ribbon
+        public bool ShowSeamGaps = true;                                  // overlay the red seam-gap ribbon (Free-float developed view)
+        public Vector3 SeamGapColor = OpenColor.Red2;                     // open-color Red 2 (#ffc9c9) — the error colour
 
         const string VERT = @"#version 330 core
 layout(location=0) in vec3 aPos;
@@ -621,6 +624,21 @@ void main() {
             GL.BindVertexArray(0);
         }
 
+        // Upload the seam-gap ribbon (flat triangle positions, xyz triples). Drawn filled + flat Red 2 in Draw().
+        public void SetSeamRibbon(float[] posF)
+        {
+            EnsureProgram();
+            _ribbonCount = posF == null ? 0 : posF.Length / 3;
+            if (_ribbonCount == 0) return;
+            if (_ribbonVao == 0) { _ribbonVao = GL.GenVertexArray(); _ribbonVbo = GL.GenBuffer(); }
+            GL.BindVertexArray(_ribbonVao);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _ribbonVbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, posF.Length * sizeof(float), posF, BufferUsageHint.DynamicDraw);
+            GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
+            GL.EnableVertexAttribArray(0);
+            GL.BindVertexArray(0);
+        }
+
         public void Draw(Matrix4 view, Matrix4 proj)
         {
             if (!_ready) return;
@@ -721,6 +739,15 @@ void main() {
                 GL.LineWidth(2f);
                 GL.DrawArrays(PrimitiveType.Lines, 0, _creaseCount);
                 GL.LineWidth(1f);
+            }
+            // Seam-gap ribbon (SEAM-GAP-RIBBON.md): filled red quads bridging Free-float seam gaps. Flat Red 2,
+            // depth-tested (occludes correctly), double-sided (face culling is off) — self-hiding where seams close.
+            if (ShowSeamGaps && _ribbonCount > 0)
+            {
+                GL.BindVertexArray(_ribbonVao);
+                GL.Uniform1(_uEdge, 1);
+                GL.Uniform3(_uEdgeColor, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);
+                GL.DrawArrays(PrimitiveType.Triangles, 0, _ribbonCount);
             }
             GL.BindVertexArray(0);
         }
