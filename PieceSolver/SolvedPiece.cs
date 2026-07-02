@@ -18,13 +18,16 @@ namespace PieceSolver
         public long BakedHash;              // input hash (face-set + Solve-param salt) that produced the cache; 0 until first bake
         public double Strain;               // panel worst strain % at last bake (for the summary on reuse)
         public double SlotX = double.NaN;   // layout slot (flat-panel x offset); NaN = unplaced. Held per id (panel stability — not yet wired)
+        // Developed position of each AUTHORING vertex in this piece (authoring vertex -> [x,y,z]) — the seam-gap
+        // ribbon's per-vertex source. Built from the developed component (pre-Dev2PQ), cached so it survives reuse.
+        public System.Collections.Generic.Dictionary<int, float[]> Dev;
 
         public bool HasBake => _mesh != null;
         public bool Peek(out PlanktonMesh mesh, out PlanktonMesh flat) { mesh = _mesh; flat = _flat; return IsFresh; }
 
-        // Tier 3 — re-bake: store the freshly-developed 3D + flat + the input hash + strain, mark fresh.
-        public void Bake(PlanktonMesh mesh, PlanktonMesh flat, long hash, double strain)
-        { _mesh = mesh; _flat = flat; BakedHash = hash; Strain = strain; IsFresh = true; }
+        // Tier 3 — re-bake: store the freshly-developed 3D + flat + the per-authoring-vertex dev map + hash + strain.
+        public void Bake(PlanktonMesh mesh, PlanktonMesh flat, System.Collections.Generic.Dictionary<int, float[]> dev, long hash, double strain)
+        { _mesh = mesh; _flat = flat; Dev = dev; BakedHash = hash; Strain = strain; IsFresh = true; }
 
         // Tier 2 — revalidate: the current input hash matched BakedHash, so the cache is still valid; mark fresh.
         public void Revalidate() { IsFresh = true; }

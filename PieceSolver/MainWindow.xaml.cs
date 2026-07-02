@@ -579,6 +579,9 @@ namespace PieceSolver
         bool _freeFloat;       // route RunBake -> RunBakeFreeFloat (unweld + corner-pin)
         PlanktonMesh _pqResult;  // the develop result shown instead of _session.Mesh when Dev2PQ produced one — the single PQ remesh (RunBakeSingle) or the assembled per-panel PQ/developed mix (RunBakeFreeFloat); null = show _session.Mesh
         bool[] _cornerPin;     // per-vertex (UNWELDED indexing): crease corners — Dirichlet pin (Free-float)
+        PlanktonMesh _ribbonAuthoring;   // welded authoring mesh (its cross-piece edges are the seams) for the seam-gap ribbon
+        int[] _ribbonUnweldVMap;         // develop-mesh vertex -> authoring vertex, for the ribbon's per-piece dev map
+        float[] _seamRibbon;             // seam-gap ribbon: flat triangle positions (xyz), drawn Red 2; null = none
 
         // ---- fixed B-spline seam edges (bent-wire pins) ----
         bool[] _pinned;        // per-vertex: true where pinned to a seam wire (Dirichlet during the solve)
@@ -709,6 +712,7 @@ namespace PieceSolver
                 }
             }
             _noSmooth = null; _coneLock = null; _coupledCrease = false; _freeFloat = false; _cornerPin = null; _pqResult = null;
+            _seamRibbon = null; _ribbonAuthoring = null; _ribbonUnweldVMap = null;   // rebuilt by the free-float bake
             int[] unweldVMap = null;   // display unweld: developed-welded vertex -> unwelded copy index (built in the finally)
             PlanktonMesh developMesh = null;
             if (pieced)
@@ -722,6 +726,7 @@ namespace PieceSolver
                         // junctions + boundary endpoints). Each panel develops independently -> gap/intersect along
                         // the creases. (CURVED-CREASE-DEVELOP.md §2 Free-float.)
                         developMesh = CreaseMachine.MeshOps.UnweldByRegion(authoring.Mesh, pieceMap, out unweldVMap);
+                        _ribbonAuthoring = authoring.Mesh; _ribbonUnweldVMap = unweldVMap;   // seam-gap ribbon inputs (welded seams + dev-vertex->authoring map)
                         var cornerW = CornerMask(creaseSet, authoring.Mesh.Vertices.Count);
                         _cornerPin = new bool[developMesh.Vertices.Count];
                         for (int u = 0; u < unweldVMap.Length; u++) if (unweldVMap[u] < cornerW.Length && cornerW[unweldVMap[u]]) _cornerPin[u] = true;
@@ -1405,10 +1410,16 @@ namespace PieceSolver
                 double e = RelErr(pc, flat) * 100.0; if (e > worst) worst = e; flattened++;
                 // Dev0 settled -> attempt Dev2PQ (5s timeout, no deviance metric — a result IS the success). On
                 // PQSuccess the ruling-aligned PQ remesh IS this panel's result; crash/hang/empty -> developed panel.
+                // Cache the developed component's positions keyed by AUTHORING vertex — the seam-gap ribbon's
+                // per-vertex source (built from pc, pre-Dev2PQ, so it survives the remesh and reuse).
+                var dev = new System.Collections.Generic.Dictionary<int, float[]>();
+                if (_ribbonUnweldVMap != null)
+                    for (int lv = 0; lv < vmap.Length && lv < pc.Vertices.Count; lv++)
+                    { int u = vmap[lv]; if (u >= 0 && u < _ribbonUnweldVMap.Length) { var q = pc.Vertices[lv]; dev[_ribbonUnweldVMap[u]] = new float[] { (float)q.X, (float)q.Y, (float)q.Z }; } }
                 PlanktonMesh pr = pc;
                 if (Dev2PQ.TryDev2PQ(pc, 5000, out var pq, out var pqlog)) { pr = pq; pqCount++; }
                 if (!string.IsNullOrWhiteSpace(pqlog)) _bakeLog.Add("panel " + c + ": " + pqlog.TrimEnd());
-                sp?.Bake(pr, flat, h, e);   // cache 3D result + flat + input hash + strain for the next Solve
+                sp?.Bake(pr, flat, dev, h, e);   // cache 3D result + flat + dev map + input hash + strain
                 results.Add(pr);
                 _bakeProgress?.Report(((c + 1.0) / comps.Count, "panel " + (c + 1) + "/" + comps.Count + "  ·  " + pqCount + " PQ  ·  worst " + worst.ToString("0.##") + "%"));
             }
@@ -1416,12 +1427,35 @@ namespace PieceSolver
             // an unchanged panel's cached geometry combine with the re-developed ones. (Replaces the old stamp-into-
             // _session.Mesh path.) Empty (every panel failed) -> null -> OnSolveAsync falls back to _session.Mesh.
             _pqResult = results.Count > 0 ? CombineMeshes(results) : null;
+            _seamRibbon = BuildSeamRibbon();   // red bridging quads over the seam gaps (SEAM-GAP-RIBBON.md)
             _flat = flatCombined; _hasFlat = true; _bffNeeded = false;
             _bakeStrain = worst;
             int outVerts = (_pqResult ?? _session.Mesh).Vertices.Count;
             _bakeSummary = flattened + "/" + pieces + " panels  free-float (" + (flattened - reused) + " developed, " + reused + " cached"
                 + (freePanels > 0 ? ", " + freePanels + " unanchored" : "") + ")  " + pqCount + " PQ"
                 + "  worst strain " + worst.ToString("0.###") + "%  (" + outVerts + " verts)";
+        }
+
+        // Build the seam-gap ribbon: for each authoring seam edge (a,b) shared by pieces P,Q, a quad bridging
+        // P's developed edge to Q's (two tris), from each piece's cached per-authoring-vertex dev map. Returns
+        // flat triangle positions (xyz), drawn flat Red 2; self-hiding where the seam closes. (SEAM-GAP-RIBBON.md)
+        float[] BuildSeamRibbon()
+        {
+            var auth = _ribbonAuthoring; var pat = _doc.Pattern; var pieceMap = pat?.PieceMap;
+            if (auth == null || pat == null || pieceMap == null) return null;
+            var pos = new System.Collections.Generic.List<float>();
+            CreaseMachine.MeshOps.ForEachInteriorEdge(auth, (f1, f2, a, b) =>
+            {
+                int pa = (f1 < pieceMap.Length) ? pieceMap[f1] : 0, pb = (f2 < pieceMap.Length) ? pieceMap[f2] : 0;
+                if (pa == pb) return;   // not a seam
+                var dA = pat.SolvedFor(pa)?.Dev; var dB = pat.SolvedFor(pb)?.Dev;
+                if (dA == null || dB == null) return;
+                if (!dA.TryGetValue(a, out var Aa) || !dA.TryGetValue(b, out var Ab)
+                    || !dB.TryGetValue(a, out var Ba) || !dB.TryGetValue(b, out var Bb)) return;
+                pos.AddRange(Aa); pos.AddRange(Ab); pos.AddRange(Bb);   // quad [Aa,Ab,Bb,Ba] -> two tris
+                pos.AddRange(Aa); pos.AddRange(Bb); pos.AddRange(Ba);
+            });
+            return pos.Count > 0 ? pos.ToArray() : null;
         }
 
         // Solve-param/level fingerprint: any change invalidates every SolvedPiece (global rot, INCREMENTAL-SOLVE
