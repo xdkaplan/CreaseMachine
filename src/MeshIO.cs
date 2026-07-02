@@ -103,44 +103,28 @@ namespace CreaseMachine
         // plain WriteObj below, which does NOT weld — Export keeps the developed mesh's intentional seam gaps.)
         public static void WriteObj(PlanktonMesh P, int[] pieceMap, string path)
         {
-            int nV = P.Vertices.Count;
-            double scale = 0;
-            for (int v = 0; v < nV; v++) { if (P.Vertices[v].IsUnused) continue; var p = P.Vertices[v]; double m = Math.Max(Math.Abs(p.X), Math.Max(Math.Abs(p.Y), Math.Abs(p.Z))); if (m > scale) scale = m; }
-            double tol = scale > 0 ? scale * 1e-5 : 1e-5;
-
+            var w = MeshOps.Weld(P, out int[] faceMap);   // the single weld primitive; faceMap[weldedFace] = source face
             var sb = new System.Text.StringBuilder();
-            var posIndex = new Dictionary<string, int>();   // quantized position -> 1-based OBJ vertex index (the weld)
-            var weld = new int[nV];                          // original vertex -> 1-based OBJ index (0 = unused)
-            int next = 1;
-            for (int v = 0; v < nV; v++)
+            for (int v = 0; v < w.Vertices.Count; v++) { var p = w.Vertices[v]; sb.AppendLine("v " + F(p.X) + " " + F(p.Y) + " " + F(p.Z)); }
+            // Group the welded faces by their SOURCE face's piece id (ascending), emitting `g piece_<id>` runs.
+            var byPiece = new SortedDictionary<int, List<int>>();
+            for (int j = 0; j < w.Faces.Count; j++)
             {
-                if (P.Vertices[v].IsUnused) { weld[v] = 0; continue; }
-                var p = P.Vertices[v];
-                long kx = (long)Math.Round(p.X / tol), ky = (long)Math.Round(p.Y / tol), kz = (long)Math.Round(p.Z / tol);
-                string key = kx + "_" + ky + "_" + kz;
-                if (!posIndex.TryGetValue(key, out int idx)) { idx = next++; posIndex[key] = idx; sb.AppendLine("v " + F(p.X) + " " + F(p.Y) + " " + F(p.Z)); }
-                weld[v] = idx;
-            }
-
-            var byPiece = new SortedDictionary<int, List<int>>();   // piece id -> its used faces (ascending id)
-            for (int f = 0; f < P.Faces.Count; f++)
-            {
-                if (P.Faces[f].IsUnused) continue;
-                int pid = (pieceMap != null && f < pieceMap.Length) ? pieceMap[f] : 0;
+                int src = j < faceMap.Length ? faceMap[j] : -1;
+                int pid = (pieceMap != null && src >= 0 && src < pieceMap.Length) ? pieceMap[src] : 0;
                 if (!byPiece.TryGetValue(pid, out var lst)) { lst = new List<int>(); byPiece[pid] = lst; }
-                lst.Add(f);
+                lst.Add(j);
             }
             foreach (var kv in byPiece)
             {
                 sb.AppendLine("g piece_" + kv.Key);
-                foreach (int f in kv.Value)
+                foreach (int j in kv.Value)
                 {
-                    int[] fv = P.Faces.GetFaceVertices(f);
+                    int[] fv = w.Faces.GetFaceVertices(j);
                     if (fv == null || fv.Length < 3) continue;
                     var line = new System.Text.StringBuilder("f");
-                    bool ok = true;
-                    for (int k = 0; k < fv.Length; k++) { int mi = weld[fv[k]]; if (mi <= 0) { ok = false; break; } line.Append(' ').Append(mi); }
-                    if (ok) sb.AppendLine(line.ToString());
+                    for (int k = 0; k < fv.Length; k++) line.Append(' ').Append(fv[k] + 1);   // 1-based OBJ index
+                    sb.AppendLine(line.ToString());
                 }
             }
             System.IO.File.WriteAllText(path, sb.ToString());

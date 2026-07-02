@@ -450,9 +450,33 @@ namespace PieceSolver
         void ApplyLoad(string path)
         {
             if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) { Title = "PieceSolver — missing: " + path; return; }
-            try { _session = new FlowSession(MeshIO.Load(path)); _meshPath = path; }
+            int[] importedPieceMap = null;
+            try
+            {
+                var loaded = MeshIO.Load(path);
+                // Multi-component import (FBX solid / multi-object OBJ): weld into one connected mesh and capture
+                // the components AS the partition (brep faces -> pieces, brep edges -> creases). Order matters —
+                // weld first would let Seed merge them, so: components -> pieceMap -> Weld -> set PieceMap (no Seed).
+                var comps = CreaseMachine.MeshOps.SplitComponents(loaded, out _, out var cfaces);
+                if (comps.Count > 1)
+                {
+                    var origMap = new int[loaded.Faces.Count];
+                    for (int c = 0; c < comps.Count; c++) { int id = _doc.MintId(); foreach (int f in cfaces[c]) if (f >= 0 && f < origMap.Length) origMap[f] = id; }
+                    var welded = CreaseMachine.MeshOps.Weld(loaded, out int[] faceMap);
+                    importedPieceMap = new int[welded.Faces.Count];
+                    for (int j = 0; j < importedPieceMap.Length; j++) importedPieceMap[j] = (j < faceMap.Length && faceMap[j] < origMap.Length) ? origMap[faceMap[j]] : 0;
+                    loaded = welded;
+                }
+                _session = new FlowSession(loaded); _meshPath = path;
+            }
             catch (Exception ex) { Title = "PieceSolver — load failed: " + ex.Message; return; }
             RebindPattern();          // the partition companion now wraps the new mesh
+            if (importedPieceMap != null)   // multi-component: restore the captured brep-face partition (no Seed)
+            {
+                _doc.Pattern.PieceMap = importedPieceMap;
+                int mx = -1; for (int i = 0; i < importedPieceMap.Length; i++) if (importedPieceMap[i] > mx) mx = importedPieceMap[i];
+                _doc.BumpIdsAbove(mx);
+            }
             InvalidateDeveloped();         // authoring mesh changed -> stale the developed view (falls back to authoring until re-Solve). Becomes a real cascade edge once the mesh is a node.
             _reframe = true;          // new mesh -> re-fit the camera on the next upload
             _meshDirty = true;
@@ -463,6 +487,7 @@ namespace PieceSolver
             _bffNeeded = true;        // new mesh -> BFF must (re)run before the sim can step
             Title = "PieceSolver — " + System.IO.Path.GetFileName(path);
             _dirty = false;           // a freshly-loaded/reverted/imported mesh is clean
+            if (importedPieceMap != null) { _view.ActiveEditor = _view.Piecer; RebuildPieces(); }   // multi-component -> land in piecing with the brep-face partition shown
             RefreshSeamDisplay();     // show the fitted seam wires immediately if Fix B-spline edges is on
             _gl?.InvalidateVisual();
         }

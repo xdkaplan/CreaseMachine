@@ -452,6 +452,47 @@ namespace CreaseMachine
             return outMesh;
         }
 
+        /// <summary>Weld coincident vertices by position (within <paramref name="tol"/>; tol&lt;=0 auto-derives
+        /// ~bbox*1e-5). Used faces are preserved IN ORDER; <paramref name="faceMap"/>[weldedFace] = the source
+        /// face index, so a per-face attribute (e.g. a pieceMap) realigns via attr[faceMap[j]] — robust to
+        /// unused/degenerate faces. Turns an unwelded mesh (FBX per-piece components) into one connected mesh
+        /// whose seams are SHARED edges. The inverse of UnweldByRegion.</summary>
+        public static PlanktonMesh Weld(PlanktonMesh M, out int[] faceMap, double tol = 0)
+        {
+            int nV = M.Vertices.Count;
+            if (tol <= 0)
+            {
+                double scale = 0;
+                for (int v = 0; v < nV; v++) { if (M.Vertices[v].IsUnused) continue; var p = M.Vertices[v]; double m = Math.Max(Math.Abs(p.X), Math.Max(Math.Abs(p.Y), Math.Abs(p.Z))); if (m > scale) scale = m; }
+                tol = scale > 0 ? scale * 1e-5 : 1e-5;
+            }
+            var outM = new PlanktonMesh();
+            var map = new Dictionary<string, int>();
+            var vmap = new int[nV];
+            for (int v = 0; v < nV; v++)
+            {
+                if (M.Vertices[v].IsUnused) { vmap[v] = -1; continue; }
+                var p = M.Vertices[v];
+                long kx = (long)Math.Round(p.X / tol), ky = (long)Math.Round(p.Y / tol), kz = (long)Math.Round(p.Z / tol);
+                string key = kx + "_" + ky + "_" + kz;
+                if (!map.TryGetValue(key, out int ni)) { ni = outM.Vertices.Add(p.X, p.Y, p.Z); map[key] = ni; }
+                vmap[v] = ni;
+            }
+            var fmap = new List<int>();
+            for (int f = 0; f < M.Faces.Count; f++)
+            {
+                if (M.Faces[f].IsUnused) continue;
+                int[] fv = M.Faces.GetFaceVertices(f);
+                if (fv == null || fv.Length < 3) continue;
+                var nf = new int[fv.Length]; bool ok = true;
+                for (int k = 0; k < fv.Length; k++) { int nvi = vmap[fv[k]]; if (nvi < 0) { ok = false; break; } nf[k] = nvi; }
+                if (!ok) continue;
+                try { outM.Faces.AddFace(nf); fmap.Add(f); } catch { }   // faceMap stays aligned: append only on a successful add
+            }
+            faceMap = fmap.ToArray();
+            return outM;
+        }
+
         /// <summary>
         /// Projected tangential relaxation - the vertex-slippage stabilizer. Pulls each interior
         /// vertex a fraction <paramref name="weight"/> of the way toward its 1-ring centroid
