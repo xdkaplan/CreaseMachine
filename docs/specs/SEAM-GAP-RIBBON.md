@@ -64,12 +64,23 @@ A separate overlay mesh, drawn in the **Developed view** only:
 
 Coupled develop welds its seams (no gaps), so the ribbon is empty there — the toggle simply shows nothing.
 
-## Limitation (named)
+## Weld multi-component imports (removes the FBX limitation)
 
-The ribbon needs a **welded authoring mesh** so seam edges are shared (the painted-STL flow and opened
-`.obj` documents are always welded). A raw **FBX solid** (unwelded per-brep-face components, no shared seam
-edges) produces no authoring seam edges → no ribbons, until the **weld-FBX-at-import** follow-on
-(SAVE-OPEN.md §Deferred) lands. Note in-app if useful; otherwise silent (empty ribbon).
+The ribbon needs a **welded authoring mesh** so seam edges are shared. Painted-STL and opened `.obj` docs are
+already welded; a raw **FBX solid** loads unwelded (per-brep-face components, no shared edges). Rather than
+carry that as a limitation, we **weld multi-component imports on load** — which also unifies the FBX-solid
+path onto the same welded-mesh + Pattern model as everything else (and closes the SAVE-OPEN.md
+weld-at-import follow-on).
+
+**Capture the partition BEFORE welding** (the one trap): welding alone would let `Seed` flood the
+now-connected components into a single piece, losing the brep-face structure. So the order is —
+`SplitComponents` → assign each component a fresh piece id (mint via `Doc.MintId`; the initial `PieceMap`) →
+`Weld` (coincident verts merged, faces 1:1 so the `PieceMap` stays index-aligned) → set that `PieceMap`
+directly (**no `Seed`**). Result: brep faces become the initial pieces, brep edges become creases (shared
+edges between pieces), and free-float's `UnweldByRegion` regenerates the components at develop — identical
+develop, plus the ribbon now works. Scope: **multi-component** imports only (FBX solids / multi-object OBJ);
+a single-component STL is unchanged. *(Caveat: a non-conforming seam — mismatched tessellation across a brep
+edge — can't vertex-weld and stays split there; conforming seams weld within a tolerance.)*
 
 ## Decisions
 
@@ -80,19 +91,32 @@ edges) produces no authoring seam edges → no ribbons, until the **weld-FBX-at-
 3. **Flat Red 2, double-sided, depth-tested**, Developed view only; reuses the `uEdge` flat-colour path.
 4. **Advanced toggle "Show seam gaps", default ON** — self-hiding, so an always-on default is honest and
    low-fuss for presentation; the toggle lets it be turned off for plain inspection.
-5. **Naming:** toggle "Show seam gaps"; the overlay is the **seam-gap ribbon**.
+5. **Weld multi-component imports** — capture the component partition, weld, set `PieceMap` (no `Seed`); FBX
+   solids join the welded-mesh + Pattern model so the ribbon works universally. Single-component unchanged.
+6. **Naming:** toggle "Show seam gaps"; the overlay is the **seam-gap ribbon**.
 
 ## Non-goals (deferred)
 
 Quantifying the gap (a measured mm readout / colour-by-magnitude) · gap ribbons on the flat panel layout
-(the gap is a 3D-developed phenomenon; flats are independent) · FBX-solid support (needs weld-at-import) ·
-a distinct overlap-vs-gap colour (both are Red 2) · animating the zip.
+(the gap is a 3D-developed phenomenon; flats are independent) · a distinct overlap-vs-gap colour (both are
+Red 2) · animating the zip.
 
 ---
 
 # Part 2 — Implementation Plan
 
 Build-green per step; one commit each.
+
+### Phase 0 — weld multi-component imports (unblocks FBX; unifies the path)
+- `MeshOps.Weld(M, tol=0)` → a welded `PlanktonMesh` (coincident verts merged by position, **faces preserved
+  1:1** so a per-face `pieceMap` stays index-coupled). Auto tolerance from the bbox. (Same weld idea as
+  `MeshIO.WriteObj`'s inline weld — optionally DRY them later; keep separate for now to not disturb Save.)
+- Import path (`ApplyLoad` / `ImportMesh`): after load, if the mesh is multi-component (`SplitComponents` > 1),
+  build `pieceMap` from the components (each component → a fresh id via `Doc.MintId`), `Weld` the mesh, set
+  `_session` to the welded mesh, `RebindPattern`, and set `Pattern.PieceMap` directly (**no `Seed`**).
+  Single-component: unchanged (current flow).
+- Verify: an FBX cube imports as one connected mesh, 6 pieces, creases at the brep edges; free-float develops
+  identically (UnweldByRegion regenerates the 6 components). Existing STL/NURBS flow unaffected.
 
 ### Phase 1 — ribbon builder in the bake
 - In `RunBakeFreeFloat`, after the develop loop, build `devPos[]` (from `comps`+`vmaps`) and
@@ -112,8 +136,12 @@ Build-green per step; one commit each.
   section; a `PropertyChanged` hook to `InvalidateVisual` (no rebuild needed — visibility only).
 
 ## Verification & risks
-- Each step builds 0/0 + launches. Manual check: paint a 2-piece model, Solve (Free-float), confirm a red
-  ribbon appears along the seam and vanishes where pieces meet cleanly; toggle it off/on.
-- **Correspondence indexing** is the main risk (`vertOf` / `devPos` must line up per piece) — a wrong map
-  makes ribbons connect the wrong vertices (visibly garbled), so it's self-evident on the first Solve.
-- No engine/solver math changes → bench checksums unaffected. PieceSolver-only.
+- Each step builds 0/0 + launches. Manual check: paint a 2-piece STL, Solve (Free-float), confirm a red
+  ribbon appears along the seam and vanishes where pieces meet cleanly; toggle it off/on. Then an **FBX cube**
+  (Phase 0): confirm it imports welded with 6 pieces + brep-edge creases and grows ribbons on Solve.
+- **Correspondence indexing** is the main ribbon risk (`vertOf` / `devPos` must line up per piece) — a wrong
+  map connects the wrong vertices (visibly garbled), so it's self-evident on the first Solve.
+- **Phase 0** touches the shared engine (`MeshOps.Weld`) + the import path: risk is welding the wrong verts
+  (non-conforming seams) or a misaligned captured `pieceMap`; verify the FBX cube AND that single-component
+  STL import is unchanged.
+- No engine/solver **math** changes → bench checksums unaffected; the ribbon + toggle are PieceSolver-only.
