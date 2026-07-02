@@ -119,7 +119,7 @@ uniform sampler2D uEnv;       // default shading: environment-map matcap
 uniform int uHasShade;        // the neutral+env pair is loaded
 uniform int uUseMatcap;       // Advanced: sample the picked matcap instead of the neutral+Shine blend
 uniform float uShine;         // neutral(0) -> environment(1)
-uniform vec3 uTint;           // final surface tint — Red 2 for the seam-gap ribbon; (1,1,1) = no tint otherwise
+uniform vec3 uTint;           // final surface tint - Red 2 for the seam-gap ribbon; (1,1,1) = no tint otherwise
 
 void main() {
     if (uEdge == 1) { FragColor = vec4(uEdgeColor, 1.0); return; }
