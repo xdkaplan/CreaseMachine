@@ -108,13 +108,15 @@ Red 2) · animating the zip.
 Build-green per step; one commit each.
 
 ### Phase 0 — weld multi-component imports (unblocks FBX; unifies the path)
-- `MeshOps.Weld(M, tol=0)` → a welded `PlanktonMesh` (coincident verts merged by position, **faces preserved
-  1:1** so a per-face `pieceMap` stays index-coupled). Auto tolerance from the bbox. (Same weld idea as
-  `MeshIO.WriteObj`'s inline weld — optionally DRY them later; keep separate for now to not disturb Save.)
+- `MeshOps.Weld(M, out int[] faceMap, tol=0)` → a welded `PlanktonMesh` (coincident verts merged by position;
+  `faceMap[weldedFace] = original face` so any per-face attribute — `pieceMap` — realigns, robust to unused
+  faces). Auto tolerance from the bbox. **This is the single weld primitive** — refactor `MeshIO.WriteObj`'s
+  inline weld to call it (group faces by `pieceMap[faceMap[j]]`); the existing round-trip bench gate
+  re-verifies WriteObj is unchanged. Save + Import now share one weld (the mirror of the bake's `UnweldByRegion`).
 - Import path (`ApplyLoad` / `ImportMesh`): after load, if the mesh is multi-component (`SplitComponents` > 1),
-  build `pieceMap` from the components (each component → a fresh id via `Doc.MintId`), `Weld` the mesh, set
-  `_session` to the welded mesh, `RebindPattern`, and set `Pattern.PieceMap` directly (**no `Seed`**).
-  Single-component: unchanged (current flow).
+  build the component `pieceMap` (each component → a fresh id via `Doc.MintId`), `Weld(out faceMap)`, set
+  `_session` to the welded mesh, `RebindPattern`, and set `Pattern.PieceMap[j] = componentPieceMap[faceMap[j]]`
+  directly (**no `Seed`**). Single-component: unchanged (current flow).
 - Verify: an FBX cube imports as one connected mesh, 6 pieces, creases at the brep edges; free-float develops
   identically (UnweldByRegion regenerates the 6 components). Existing STL/NURBS flow unaffected.
 
