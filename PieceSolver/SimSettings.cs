@@ -59,7 +59,7 @@ namespace PieceSolver
         // Crease coupling mode for the PIECED develop (CURVED-CREASE-DEVELOP.md §2). Exploratory compare —
         // 0 = Coupled  (welded solve; crease verts excluded from smoothing -> free fold, panels meet),
         // 1 = Free-float (unweld; pin crease corners only -> panels develop independently, gap/intersect).
-        int _creaseMode = 0;
+        int _creaseMode = 1;   // default Free-float (the chosen direction; also what the seam-gap ribbon visualizes)
         public int CreaseMode { get => _creaseMode; set => Set(ref _creaseMode, value); }
         public double AnchorWeight { get => _anchorWeight; set => Set(ref _anchorWeight, value); }
         public double ScaleWeight { get => _scaleWeight; set => Set(ref _scaleWeight, value); }
