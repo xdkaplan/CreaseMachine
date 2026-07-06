@@ -24,6 +24,7 @@ namespace NodeModelTests
                 SupplyCascadesDownstream();
                 RealInvalidateCascades();
                 IdempotentShortCircuitAndDiamondTerminates();
+                CreaseIdCanonicalAndEquates();
 
                 Console.WriteLine("ALL PASS");
                 return 0;
@@ -102,6 +103,15 @@ namespace NodeModelTests
             // Re-rotting an already-stale node is a harmless no-op.
             d.Rot();
             Assert(d.IsStale, "Rot on an already-stale node is a no-op");
+        }
+
+        static void CreaseIdCanonicalAndEquates()
+        {
+            var x = new CreaseId(5, 2); var y = new CreaseId(2, 5);
+            Assert(x.A == 2 && x.B == 5, "canonical A=min");
+            Assert(x == y && x.GetHashCode() == y.GetHashCode(), "order-independent equality+hash");
+            Assert(new CreaseId(2, 5) != new CreaseId(2, 6), "distinct pairs differ");
+            Assert(CreaseId.Name(1) == "1 Crease" && CreaseId.Name(3) == "3 Creases", "plural name");
         }
     }
 }

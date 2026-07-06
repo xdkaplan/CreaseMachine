@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="..\..\PieceSolver\transients\Transient.cs" />
     <Compile Include="..\..\PieceSolver\reals\Real.cs" />
+    <Compile Include="..\..\PieceSolver\reals\CreaseId.cs" />
     <Compile Include="..\..\PieceSolver\graphics\RenderData.cs" />
   </ItemGroup>
 </Project>
