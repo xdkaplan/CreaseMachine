@@ -6,7 +6,7 @@
 
 **Architecture (settled over review):**
 - **`Doc` is architectural** — owns the collection `Doc.Creases` (`Dictionary<CreaseId, Crease>`), nothing crease-specific beyond that. No reconcile method on the Doc.
-- **`Crease.Reconcile(Doc doc)` is the static domain operation on `Crease`** (in `PieceSolver/Reals/`): it reads `doc.Creases` + `doc.Pattern.ExtractCreaseAdjacency()` + `doc.Pattern.VertexPos` itself — **park** gone pairs (`Active=false`, kept), **rehydrate** returning pairs (same object, `Active=true`), **update** surviving edges in place (`SetEquals`-guarded), **mint** new pairs.
+- **`Crease.Reconcile(Doc doc)` is the static domain operation on `Crease`** (in `PieceSolver/reals/`): it reads `doc.Creases` + `doc.Pattern.ExtractCreaseAdjacency()` + `doc.Pattern.VertexPos` itself — **park** gone pairs (`Active=false`, kept), **rehydrate** returning pairs (same object, `Active=true`), **update** surviving edges in place (`SetEquals`-guarded), **mint** new pairs.
 - **Driven from the crease-display refresh (`RebuildCreaseOverlay`)** — the one point every partition change flows through before creases show (tx via `Doc.Changed`, propose, Import, Open, `EnsurePieceMap`). Reconcile at the read → creases don't vanish on Import/Open; **frozen `Apply`/`Invert` untouched.**
 - **Park, don't destroy** (Phase-2 seam): destroy→undo re-attaches the *same* `Crease`, so Phase 2 adds authored-state journaling *on top*. Parked creases purged on `Seed`/`Rebind`. **Provisional plumbing:** a stateless recompute can't carry `Closed`/`Weight` across journal-replay/save — Phase 2 moves lifecycle into the tx. Interactive-undo only.
 
@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - **Frozen primitives untouched:** `Pattern.Apply`/`Invert`, `Doc.Run`/`OpenTx`/`CloseTx`/`Undo`/`Redo`. The reconcile hangs off the read (`RebuildCreaseOverlay`), never a write. (`Doc.Creases` + `Rebind` clearing it are additive; user-approved.)
-- **Naming (user's call):** `Doc.Creases` collection (no `CreaseRegistry`, no `Doc.ReconcileCreases`); `Crease.Reconcile(doc)` domain op; Reals in `PieceSolver/Reals/`. `Pattern.ExtractCreaseAdjacency`, `Pattern.VertexPos`, `Crease.Edges`, `Crease.Active` accepted on sign-off.
+- **Naming (user's call):** `Doc.Creases` collection (no `CreaseRegistry`, no `Doc.ReconcileCreases`); `Crease.Reconcile(doc)` domain op; Reals in `PieceSolver/reals/`. `Pattern.ExtractCreaseAdjacency`, `Pattern.VertexPos`, `Crease.Edges`, `Crease.Active` accepted on sign-off.
 - **Phase 1 = NO `Closed`/`Weight`, NO coloured per-crease `creaseVisual`.** Behavior-preserving monochrome render.
 - **Identity = `{A,B}`, canonical `A=min`.** Interior piece-pair edges only. Edge def unchanged: `PieceMap[f1] != PieceMap[f2]`, key `Pattern.EdgeKey`.
 - **Park-don't-destroy is interactive-undo only** (not journal-replay/save). Bound the pool: clear `Doc.Creases` on `Seed`/`Rebind`.
@@ -23,9 +23,9 @@
 
 ---
 
-### Task 1: `CreaseId` — the `{A,B}` handle (in `Reals/`)
+### Task 1: `CreaseId` — the `{A,B}` handle (in `reals/`)
 
-**Files:** Create `PieceSolver/Reals/CreaseId.cs`; modify `test/NodeModelTests/NodeModelTests.csproj`, `Program.cs`.
+**Files:** Create `PieceSolver/reals/CreaseId.cs`; modify `test/NodeModelTests/NodeModelTests.csproj`, `Program.cs`.
 
 - [ ] **Step 1: Failing test** — append to `Program.cs` (call in `Main` before `"ALL PASS"`):
 
@@ -41,9 +41,9 @@ static void CreaseIdCanonicalAndEquates()
 }
 ```
 
-- [ ] **Step 2: Compile set** — `NodeModelTests.csproj`: `<Compile Include="..\..\PieceSolver\Reals\CreaseId.cs" />`
+- [ ] **Step 2: Compile set** — `NodeModelTests.csproj`: `<Compile Include="..\..\PieceSolver\reals\CreaseId.cs" />`
 - [ ] **Step 3: Verify fails** — `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release` → build FAIL.
-- [ ] **Step 4: Write `PieceSolver/Reals/CreaseId.cs`**
+- [ ] **Step 4: Write `PieceSolver/reals/CreaseId.cs`**
 
 ```csharp
 using System;
@@ -69,13 +69,13 @@ namespace PieceSolver
 ```
 
 - [ ] **Step 5: Verify passes** → `ALL PASS`.
-- [ ] **Step 6: Commit** — `git add PieceSolver/Reals/CreaseId.cs test/NodeModelTests/* && git commit -m "feat(crease): CreaseId handle in Reals/ + test"`
+- [ ] **Step 6: Commit** — `git add PieceSolver/reals/CreaseId.cs test/NodeModelTests/* && git commit -m "feat(crease): CreaseId handle in reals/ + test"`
 
 ---
 
 ### Task 2: `Crease : Real` — the type (Id + Edges + Active + Lines)
 
-**Files:** Create `PieceSolver/Reals/Crease.cs`; modify `NodeModelTests.csproj`, `Program.cs`.
+**Files:** Create `PieceSolver/reals/Crease.cs`; modify `NodeModelTests.csproj`, `Program.cs`.
 **Produces:** `sealed class Crease : Real` — `CreaseId Id`, `HashSet<long> Edges`, `bool Active = true`, `Transient<RenderData> Lines`, ctor `Crease(CreaseId, Func<int,(float,float,float)> vertexPos)`, `SetEdges(HashSet<long>)`, `override Name`/`Geometry`. **No `Reconcile` yet** — it needs `Doc`/`Pattern` (Task 5).
 
 - [ ] **Step 1: Failing test** — append to `Program.cs`:
@@ -94,9 +94,9 @@ static void CreaseLinesGrowFromEdges()
 }
 ```
 
-- [ ] **Step 2: Compile set** — `<Compile Include="..\..\PieceSolver\Reals\Crease.cs" />`
+- [ ] **Step 2: Compile set** — `<Compile Include="..\..\PieceSolver\reals\Crease.cs" />`
 - [ ] **Step 3: Verify fails** → build FAIL, `Crease` undefined.
-- [ ] **Step 4: Write `PieceSolver/Reals/Crease.cs`**
+- [ ] **Step 4: Write `PieceSolver/reals/Crease.cs`**
 
 ```csharp
 using System;
@@ -140,13 +140,13 @@ namespace PieceSolver
 ```
 
 - [ ] **Step 5: Verify passes** → `ALL PASS`.
-- [ ] **Step 6: Commit** — `git add PieceSolver/Reals/Crease.cs test/NodeModelTests/* && git commit -m "feat(crease): Crease Real type (Id + Edges + Active + Lines) + test"`
+- [ ] **Step 6: Commit** — `git add PieceSolver/reals/Crease.cs test/NodeModelTests/* && git commit -m "feat(crease): Crease Real type (Id + Edges + Active + Lines) + test"`
 
 ---
 
 ### Task 3: `Pattern` — the mesh side (`ExtractCreaseAdjacency` + `VertexPos`)
 
-**Files:** Modify `PieceSolver/Pattern.cs`; `test/GradCheck/Program.cs`, `GradCheck.csproj`.
+**Files:** Modify `PieceSolver/reals/Pattern.cs`; `test/GradCheck/Program.cs`, `GradCheck.csproj`.
 
 - [ ] **Step 1: Failing test** — extract union == `DeriveCreases`. Add to `test/GradCheck/Program.cs` (near `UnweldTest();`):
 
@@ -171,7 +171,7 @@ static void CreaseAdjacencyMatchesDeriveTest()
 }
 ```
 
-- [ ] **Step 2: Compile set** — in `GradCheck.csproj` after `MeshOps.cs`: `Transient.cs`, `Real.cs`, `RenderData.cs`, `PieceId.cs`, `Reals\CreaseId.cs`, `Reals\Crease.cs`, `Tx.cs`, `Pattern.cs`.
+- [ ] **Step 2: Compile set** — in `GradCheck.csproj` after `MeshOps.cs` (paths relative to `test/`, so `..\PieceSolver\<subfolder>\<file>`): `transients\Transient.cs`, `reals\Real.cs`, `graphics\RenderData.cs`, `reals\PieceId.cs`, `reals\CreaseId.cs`, `reals\Crease.cs`, `document\Tx.cs`, `reals\Pattern.cs`.
 
 > **Implementer note:** `Pattern.cs` names further Plankton/BCL deps (`SolvedPiece.cs`, `UnionFind`, …) — add each until green; no WPF/GL. Keep `ExtractCreaseAdjacency`/`VertexPos` mesh + PieceMap only. (`Crease.cs` compiles here without `Doc` because its `Reconcile` isn't added until Task 5.)
 
@@ -201,13 +201,13 @@ public (float, float, float) VertexPos(int v)
 ```
 
 - [ ] **Step 5: Verify passes** → `crease-as-real` line `RESULT: PASS`.
-- [ ] **Step 6: Commit** — `git add PieceSolver/Pattern.cs test/GradCheck/* && git commit -m "feat(crease): Pattern.ExtractCreaseAdjacency + VertexPos + bench gate"`
+- [ ] **Step 6: Commit** — `git add PieceSolver/reals/Pattern.cs test/GradCheck/* && git commit -m "feat(crease): Pattern.ExtractCreaseAdjacency + VertexPos + bench gate"`
 
 ---
 
 ### Task 4: `Doc.Creases` — the architectural collection
 
-**Files:** Modify `PieceSolver/Doc.cs`.
+**Files:** Modify `PieceSolver/document/Doc.cs`.
 
 - [ ] **Step 1: Implement in `Doc.cs`** — add near `Pieces`:
 
@@ -221,13 +221,13 @@ public System.Collections.Generic.Dictionary<CreaseId, Crease> Creases { get; } 
 In `Rebind` (line ~93), add `Creases.Clear();` alongside `Pieces.ClearSilent();`.
 
 - [ ] **Step 2: Build** — `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
-- [ ] **Step 3: Commit** — `git add PieceSolver/Doc.cs && git commit -m "feat(crease): Doc.Creases collection (architectural; Rebind clears)"`
+- [ ] **Step 3: Commit** — `git add PieceSolver/document/Doc.cs && git commit -m "feat(crease): Doc.Creases collection (architectural; Rebind clears)"`
 
 ---
 
 ### Task 5: `Crease.Reconcile(doc)` — the reconcile domain op + integration test
 
-**Files:** Modify `PieceSolver/Reals/Crease.cs` (add the static method); `NodeModelTests.csproj`, `Program.cs`.
+**Files:** Modify `PieceSolver/reals/Crease.cs` (add the static method); `NodeModelTests.csproj`, `Program.cs`.
 **Consumes:** `Doc.Creases` (Task 4), `Pattern.ExtractCreaseAdjacency`/`VertexPos` (Task 3).
 **Produces:** `static void Crease.Reconcile(Doc doc)` — park/rehydrate/update/mint against `doc.Pattern`'s current partition.
 
@@ -265,17 +265,17 @@ static void CreaseReconcileViaDocParksRehydrates()
 
 ```xml
     <Reference Include="Plankton"><HintPath>..\..\lib\Plankton.dll</HintPath></Reference>
-    <Compile Include="..\..\PieceSolver\PieceId.cs" />
-    <Compile Include="..\..\PieceSolver\Tx.cs" />
-    <Compile Include="..\..\PieceSolver\Pattern.cs" />
-    <Compile Include="..\..\PieceSolver\Doc.cs" />
+    <Compile Include="..\..\PieceSolver\reals\PieceId.cs" />
+    <Compile Include="..\..\PieceSolver\document\Tx.cs" />
+    <Compile Include="..\..\PieceSolver\reals\Pattern.cs" />
+    <Compile Include="..\..\PieceSolver\document\Doc.cs" />
     <Compile Include="..\..\src\MeshOps.cs" />
 ```
 
 > **Implementer note:** add any further Plankton/BCL deps the compiler names (`SolvedPiece.cs`, `UnionFind`, …). If a GL/WPF type appears, STOP — `Doc`/`Pattern`/`Crease` must not have a view dependency.
 
 - [ ] **Step 3: Verify fails** — `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release` → build FAIL, `Crease.Reconcile` undefined.
-- [ ] **Step 4: Add `Crease.Reconcile(Doc)` to `PieceSolver/Reals/Crease.cs`** (inside the class):
+- [ ] **Step 4: Add `Crease.Reconcile(Doc)` to `PieceSolver/reals/Crease.cs`** (inside the class):
 
 ```csharp
         // Bring doc.Creases in sync with the current partition (doc.Pattern). PARK gone pairs (Active=false, kept),
@@ -298,13 +298,13 @@ static void CreaseReconcileViaDocParksRehydrates()
 ```
 
 - [ ] **Step 5: Verify passes** → `ALL PASS`. Also `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
-- [ ] **Step 6: Commit** — `git add PieceSolver/Reals/Crease.cs test/NodeModelTests/* && git commit -m "feat(crease): Crease.Reconcile(doc) — park/rehydrate/update/mint + Doc-integration test"`
+- [ ] **Step 6: Commit** — `git add PieceSolver/reals/Crease.cs test/NodeModelTests/* && git commit -m "feat(crease): Crease.Reconcile(doc) — park/rehydrate/update/mint + Doc-integration test"`
 
 ---
 
 ### Task 6: Drive the reconcile from the refresh; render from `Doc.Creases`
 
-**Files:** Modify `PieceSolver/MainWindow.xaml.cs` (`RebuildCreaseOverlay`, the `_creaseDirty` upload, the direct-`PieceMap` writers, the `Seed` paths); `PieceSolver/Pattern.cs` (retire `CreaseLines`).
+**Files:** Modify `PieceSolver/ui/MainWindow.xaml.cs` (`RebuildCreaseOverlay`, the `_creaseDirty` upload, the direct-`PieceMap` writers, the `Seed` paths); `PieceSolver/reals/Pattern.cs` (retire `CreaseLines`).
 
 - [ ] **Step 1: Reconcile in the refresh; count active** — rewrite `RebuildCreaseOverlay`:
 
@@ -343,7 +343,7 @@ if (_creaseDirty && _renderer != null)
 
 - [ ] **Step 6: Grep** — `grep -rn "CreaseLines" PieceSolver/` → zero hits.
 - [ ] **Step 7: Build** — `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
-- [ ] **Step 8: Commit** — `git add PieceSolver/MainWindow.xaml.cs PieceSolver/Pattern.cs && git commit -m "feat(crease): drive Crease.Reconcile(_doc) from the refresh (fixes Import/Open); render from Doc.Creases; retire CreaseLines"`
+- [ ] **Step 8: Commit** — `git add PieceSolver/ui/MainWindow.xaml.cs PieceSolver/reals/Pattern.cs && git commit -m "feat(crease): drive Crease.Reconcile(_doc) from the refresh (fixes Import/Open); render from Doc.Creases; retire CreaseLines"`
 
 ---
 
@@ -363,7 +363,7 @@ if (_creaseDirty && _renderer != null)
 
 ## Self-Review
 
-- Crease is a Real, in `Reals/`, owns edges+lines → Task 2. ✅
+- Crease is a Real, in `reals/`, owns edges+lines → Task 2. ✅
 - `Doc.Creases` architectural; `Crease.Reconcile(doc)` domain op (no `CreaseRegistry`, no `Doc.ReconcileCreases`); **called with `_doc`** → Tasks 4, 5, 6. ✅
 - Identity `{A,B}` canonical, update-in-place, `ReferenceEquals`-tested → Tasks 1, 5. ✅
 - **🔴 Import/Open/`EnsurePieceMap` show creases** → Task 6 Step 3 + Task 7 Step 5. ✅
@@ -374,4 +374,4 @@ if (_creaseDirty && _renderer != null)
 
 **Placeholder scan:** none. **Type consistency:** `CreaseId` / `Crease(CreaseId, Func<int,(float,float,float)>)` / `.Edges` / `.Active` / `.SetEdges` / `.Lines` / `static Crease.Reconcile(Doc)` (2,5,6); `Pattern.ExtractCreaseAdjacency()` / `.VertexPos(int)` (3,5); `Doc.Creases` Dictionary (4,5,6). `Op(face,from,to)` / `PieceDelta(List<Op>)` match Tx.cs.
 
-**Sign-off items (user-approved):** `Doc.Creases` collection + `Crease.Reconcile(doc)` domain op called with `_doc`; reconcile driven from the read (frozen primitives untouched); `Reals/` folder; park-don't-destroy provisional; `ITxAble`/persisted lifecycle deferred to Phase 2; test-only compile-set expansion.
+**Sign-off items (user-approved):** `Doc.Creases` collection + `Crease.Reconcile(doc)` domain op called with `_doc`; reconcile driven from the read (frozen primitives untouched); `reals/` folder; park-don't-destroy provisional; `ITxAble`/persisted lifecycle deferred to Phase 2; test-only compile-set expansion.
