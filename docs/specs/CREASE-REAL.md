@@ -23,6 +23,19 @@ Reuse: `Real`/`Transient`/`Ephemeral`, `Invalidate()` (the Real "rot your childr
 `rot`/`Mint`/`born stale`, `SolvedPiece` (the develop anchor), `IsometricLM` (triangle develop) + **Jiang** (quad/PQ
 deform — *not yet built*, `docs/PAPER_JIANG2020.md`).
 
+## Identity & geometry (the Phase-1 keying)
+
+- **Identity = the piece pair; geometry = the edge set.** A `Crease` stores its two **piece ids `{A, B}`** and its
+  **`edges`** = the *set* of interior edge-pairs joining A and B (matching how `CreaseMap` already aggregates one seam).
+  Non-conforming / non-manifold seams are a named seam-consolidation follow-up.
+- **Canonical orientation: `A` = the lower piece id.** So `CreaseWeight`'s `0`=A→B direction and the A/B drag handles are
+  stable no matter how the crease was minted.
+- **A `Crease` is always an interior piece-pair edge.** A piece's edge against the OUTER hull is a **seam** (the future
+  B-spline-seam feature / SAVE-OPEN's seam-pin), *not* a Crease — op handlers skip hull edges.
+- **DAG wiring.** `creaseVisual` has two Upstream edges → `SolvedFor(A)` and `SolvedFor(B)`, and rots when **either of its
+  own two** SolvedPieces rots (not when *any* crease touching A rots). The single-parent Real *tree* is `Doc.Creases`; the
+  two-SolvedPiece dependency is Upstream/Downstream in the *DAG*.
+
 ## Node graph
 
 ```
@@ -57,8 +70,10 @@ ever exists, only edits crease *weight/type* (the `creaseWeighting` interaction)
 - **Today:** `Pattern.CreaseMap` (Transient edge-keys) + `CreaseLines` (Transient GL buffer), grown from `PieceMap`.
 - **After:** each `Crease` Real (born at propose) owns its edge(s) + lines; `Doc.Creases` is the registry;
   `CreaseMap`/`CreaseLines` retire, or become thin derived views over `Doc.Creases`.
-- The piecer ops gain create/destroy/merge crease logic. **Behavior-preserving** — creases render identically, just
-  Real-owned. No `CreaseWeight`, no `Align` yet.
+- The piecer ops gain create/destroy/merge crease logic. **Behavior-preserving *at the render level*** — creases look
+  identical (`CreaseMap`/`CreaseLines` output unchanged). But Crease Real **identity is NOT stable** in Phase 1: the ops
+  mint/destroy per boundary edit (the deferred crease-identity gateway). Phase 1 carries no `CreaseWeight`, so the ID
+  churn has no consequence yet. No `Align`.
 
 ## Phase 2 — `CreaseWeight` + `Align` + `creaseWeighting`
 
@@ -85,6 +100,14 @@ ever exists, only edits crease *weight/type* (the `creaseWeighting` interaction)
 - **Ops blind-recreate → `CreaseWeight`s reset.** v1's ops remove+recreate the affected Creases, so their weights reset on
   a boundary edit. Durable weights need the ops to *carry the weight over by authoring-seam identity* (mint-match, not blind
   re-mint) — the crease-identity gateway. Punt it; log it.
+- **Weights are session-only — file persistence deferred (no sidecar).** `CreaseWeight` is authored Real state, so the DoD
+  ("**Persisted** — Reals round-trip through save/open") requires it be saved. **v1 does not** — weights reset to `0.5` on
+  reopen, and undo/journal-replay hold only within a session. **Named DoD deviation**; the save format (sidecar vs container)
+  is a follow-up spec (`SAVE-OPEN.md` currently saves mesh+partition only and re-derives creases).
+- **Per-crease solve (v1).** Each `Crease` Aligns **independently** (its own cold solve over its two SolvedPieces). This is
+  *not* globally consistent — where creases share a seam vertex (cones, loops) independent solves can pull that vertex to
+  different targets. v1 accepts that; the globally-**coupled** solve (one solve over all weighted creases — the
+  "can't-isolate-solve" point) is deferred.
 - **`Align` only** — no `Extend` (ruling-extension, the strain-free close for *inset* gaps).
 - **Jiang isn't built.** `Align` needs the quad/PQ isometric deform (Jiang 2020: diagonal-parallelogram isometry, planar via
   **Varignon** even for warped quads, accordion-free because it never picks a diagonal). A **new engine beside `IsometricLM`**
