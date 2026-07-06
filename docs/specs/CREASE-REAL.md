@@ -52,11 +52,13 @@ Pattern.PieceMap (Real)  ──┐  (propose)
 
 Creases are minted at **propose** and maintained by the piecer ops (`Mint`/`Merge`/`DelPiece`/`Carve`/`Grow`/`Seed`).
 
-- **v1 = wholesale re-mint.** Because v1 does not preserve weights (see Deferred), each op's crease handling reduces to what
-  `CreaseMap` does *today*: on any `Invalidate()`, **re-derive the crease edge set from `PieceMap` and re-mint the Crease
-  Reals** (wholesale). **No per-op surgery** (Merge-union, `Subdivide`-midpoint-map, `SplitDisconnected`-re-identify) is
-  needed — those are the *durable* (weight-preserving) reconcile, deferred with the crease-identity gateway. So Merge,
-  Subdivide, Revert, etc. "just work" because nothing is carried across the op.
+- **Creases persist by identity; a *modify* resets the weight — it does NOT re-mint.** Each op diffs piece-adjacency: a
+  newly-adjacent pair **mints** a Crease; a no-longer-adjacent pair's Crease is **destroyed**; a still-adjacent pair whose
+  boundary the op changed keeps its **same Crease Real** (stable `{A,B}` identity, `Doc.Creases` slot, undo history), updates
+  its **edge set** in place, and (Phase 2+) calls `crease.<weight>.reset()` → `(0,0)`. So `Merge` coalesces (the surviving
+  A–C crease absorbs the destroyed B–C's edges, then resets), and `Subdivide` re-derives every crease's edge set under the
+  *same* `{A,B}` and resets — **no orphaning**, because identity is the piece pair, which subdivide preserves. **Carrying**
+  the weight across a modify (instead of resetting it) is the durable-reconcile deferral.
 - Pre-solve the ops still run this (creases exist from propose); only the `creaseVisual` *gap geometry* is absent until a solve.
 - The deferred **`Creaser`** isn't needed for lifecycle (the piecer owns it); a Creaser, if it exists, only edits weight/type.
 
@@ -65,8 +67,9 @@ Creases are minted at **propose** and maintained by the piecer ops (`Mint`/`Merg
 - **Today:** `Pattern.CreaseMap` (Transient edge-keys) + `CreaseLines` (Transient GL buffer), grown from `PieceMap`.
 - **After:** each `Crease` Real (born at propose) owns its edge set + lines; `Doc.Creases` is the registry; `CreaseMap`/
   `CreaseLines` retire or become thin derived views over `Doc.Creases`; the ops do the wholesale re-mint above.
-- **Behavior-preserving *at the render level*** — creases look identical. Crease Real **identity is NOT stable** (wholesale
-  re-mint per boundary edit — the deferred gateway). Phase 1 carries no `CreaseWeight`, so the ID churn has no consequence.
+- **Behavior-preserving *at the render level*** — creases look identical. Crease Real **identity IS stable** (keyed by the
+  `{A,B}` piece pair; a modify updates the edge set in place, not a re-mint). Genuine create/destroy happens only when
+  piece-adjacency itself changes. Phase 1 carries no `CreaseWeight`, so there is nothing to reset yet.
 
 ## Phase 2 — `CreaseWeight` authoring + the widget (NO solve)
 
@@ -93,8 +96,9 @@ deterministic — there is no solve. The **cold-from-anchor / warm-preview–col
   failure/residual, "meet welded" vs "stays developable") is **unspecified — spec it before building.** Needs the Jiang
   quad-isometry engine (`docs/PAPER_JIANG2020.md`; `IsometricLM` is edge-length = triangle-only), a new engine, not built.
   **Per-crease independent solve** for its v1; the globally-**coupled** solve (shared seam vertices / cones) is deferred.
-- **Durable weights + save/open.** v1 weights are **session-only** (no sidecar) *and* wholesale re-mint **resets** them — a
-  named deviation from the DoD **Persisted** criterion. Durable = ops carry the weight by authoring-seam identity + a save
-  format (sidecar vs container). `SAVE-OPEN.md` currently saves mesh+partition only and re-derives creases.
+- **Durable weights + save/open.** v1 weights are **session-only** (no sidecar) *and* a boundary-modify **resets** them via
+  `crease.<weight>.reset()` (the crease Real persists; only the weight resets). Both are named deviations from the DoD
+  **Persisted** criterion. Durable = the ops *carry* the weight across a modify (not reset) + a save format (sidecar vs
+  container). `SAVE-OPEN.md` currently saves mesh+partition only and re-derives creases.
 - **`Extend`** — ruling-extension (the strain-free close for *inset* gaps), a second deform regime.
 - **Bezier / `BSpline`-seam** per-vertex weight — the richer future edit (`src/BSpline.cs`).
