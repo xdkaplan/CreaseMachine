@@ -1,115 +1,100 @@
-# Crease as a Real — `CreaseWeight` & the `Align` close
+# Crease as a Real — `CreaseWeight` (deform authoring)
 
-Promotes **Crease** from today's *derived Transient* (`Pattern.CreaseMap` / `CreaseLines`, grown from `PieceMap`)
-to an **authored Real** born at **propose** (alongside Pieces), owning its identity, edge(s), render lines, and a
-`CreaseWeight`. This is the "crease-identity / reconcile-regen" step AGENTS.md brackets as the deferred gateway.
+Promotes **Crease** from today's *derived Transient* (`Pattern.CreaseMap` / `CreaseLines`, grown from `PieceMap`) to an
+**authored Real** born at **propose** (alongside Pieces), owning its identity, edge(s), render lines, and a
+**`CreaseWeight`** (the per-side deform authoring). The near-term phases build the **architecture + UX** — author and
+*visualize* the weight — with **no solver at all**; the actual deform (`Align`) is a **later phase gated on the Jiang
+engine**. This is the "crease-identity / reconcile-regen" step AGENTS.md brackets as the deferred gateway.
 
 > **Design doc, not code.** Touches the Doc/Store model (a new Real type + `Doc.Creases`), which per AGENTS.md needs
 > explicit user sign-off before implementation. Vocabulary is *accepted* (propose→accept); nothing coined unilaterally.
+> **`CreaseWeight` as a `{A,B}` pair is a corrected shape — confirm the field name/shape.**
 
 ## Vocabulary (accepted)
 
 | term | kind | meaning |
 |---|---|---|
-| `Crease` | **Real** | one per authoring seam (the welded edge between two pieces). Born at **propose** alongside Pieces; owns its edge(s), render lines, and `CreaseWeight`. Lives in `Doc.Creases`. |
+| `Crease` | **Real** | one per authoring seam (interior edge between two pieces). Born at **propose** alongside Pieces; owns `{A,B}` piece ids, its edge set, render lines, and `CreaseWeight`. Lives in `Doc.Creases`. |
 | `Doc.Creases` | registry | the tracked list of all `Crease` Reals (parallel to `Doc.Pieces`). |
-| `CreaseWeight` | Real field on `Crease` | scalar `[0,1]` — which piece absorbs the gap on close: `0`=A→B, `1`=B→A, `0.5`=split. Defaults `0.5` at propose; edited post-solve. |
-| `creaseVisual` | **Transient** (born stale) | the red gap. Parents: the `Crease` Real **and** the two `SolvedPiece` Transients. **Empty pre-solve** (no developed images → no gap); shows the gap post-solve. |
-| `Align` | close regime | the Jiang isometric deform that closes the gap at the weighted seam. **v1-only regime** (no `Extend`). |
-| `creaseWeighting` | operation | the interaction/command that sets `CreaseWeight` and commits the close. |
-| correspondence | *split across two moments* | **identity** (which authoring edge / which two pieces) fixed at **propose**; the **A↔B developed pairing** (the two images the weight interpolates) materializes at **solve** from the `SolvedPiece`s. No separate map — reuse the seam-gap-ribbon mechanism. |
+| `CreaseWeight` | Real field on `Crease` | **a pair `{A, B}`, each `[0,1]`** — how much piece A / piece B **deforms toward the other**. **Default `(0,0)` = no deform (the crease is OPEN).** *Not* a single 0–1 scalar: "who absorbs" and "how much" are separate axes, and the default is un-deformed. |
+| `creaseVisual` | **Transient** (born stale) | the crease indicator, **coloured by `CreaseWeight`**: red = `(0,0)` open · → green as A→1 · → blue as B→1. Present from propose (the crease wire); post-solve it *also* shows the gap geometry (which needs the two `SolvedPiece` images). Parents: the `Crease` Real + the two `SolvedPiece`s. |
+| `creaseWeighting` | operation | the interaction/widget that authors `CreaseWeight`. |
+| `Align` | **deferred** deform | the (future) Jiang solve that deforms the panels **toward each other** per `{A,B}` — **not** a pin-to-a-target-seam. Out of scope for the near-term phases. |
+| correspondence | split | identity (`{A,B}` piece pair) fixed at **propose**; the developed A↔B pairing (needed only by the deferred `Align`) materializes at **solve**. |
 
 Reuse: `Real`/`Transient`/`Ephemeral`, `Invalidate()` (the Real "rot your children" cascade = `RotDownstream`, `Real.cs:19`),
-`rot`/`Mint`/`born stale`, `SolvedPiece` (the develop anchor), `IsometricLM` (triangle develop) + **Jiang** (quad/PQ
-deform — *not yet built*, `docs/PAPER_JIANG2020.md`).
+`rot`/`Mint`/`born stale`, `SolvedPiece` (the develop image), `IsometricLM` (triangle develop) + **Jiang** (quad/PQ deform —
+*not yet built*, `docs/PAPER_JIANG2020.md`).
 
 ## Identity & geometry (the Phase-1 keying)
 
-- **Identity = the piece pair; geometry = the edge set.** A `Crease` stores its two **piece ids `{A, B}`** and its
-  **`edges`** = the *set* of interior edge-pairs joining A and B (matching how `CreaseMap` already aggregates one seam).
-  Non-conforming / non-manifold seams are a named seam-consolidation follow-up.
-- **Canonical orientation: `A` = the lower piece id.** So `CreaseWeight`'s `0`=A→B direction and the A/B drag handles are
-  stable no matter how the crease was minted.
+- **Identity = the piece pair; geometry = the edge set.** A `Crease` stores its two **piece ids `{A, B}`** and its **`edges`**
+  = the *set* of interior edge-pairs joining A and B (matching how `CreaseMap` already aggregates one seam). Non-conforming /
+  non-manifold seams are a named seam-consolidation follow-up.
+- **Canonical orientation: `A` = the lower piece id.** So the A/B weight axes and the A/B drag handles are stable no matter
+  how the crease was minted.
 - **A `Crease` is always an interior piece-pair edge.** A piece's edge against the OUTER hull is a **seam** (the future
   B-spline-seam feature / SAVE-OPEN's seam-pin), *not* a Crease — op handlers skip hull edges.
-- **DAG wiring.** `creaseVisual` has two Upstream edges → `SolvedFor(A)` and `SolvedFor(B)`, and rots when **either of its
-  own two** SolvedPieces rots (not when *any* crease touching A rots). The single-parent Real *tree* is `Doc.Creases`; the
+- **DAG wiring.** `creaseVisual` has two Upstream edges → `SolvedFor(A)` and `SolvedFor(B)`, and rots when **either of its own
+  two** SolvedPieces rots (not when *any* crease touching A rots). The single-parent Real *tree* is `Doc.Creases`; the
   two-SolvedPiece dependency is Upstream/Downstream in the *DAG*.
 
 ## Node graph
 
 ```
 Pattern.PieceMap (Real)  ──┐  (propose)
-                           ├─ mint ─►  Crease (Real, Doc.Creases)   identity = authoring seam; owns CreaseWeight + edges + lines
-                           │              └─►  creaseVisual (Transient, born stale; EMPTY until solve)  ◄─┐
-                           └─►  SolvedPiece × 2 (Transient) ─────────────────────────────────────────────┘   (developed images = where the gap sits)
+                           ├─ mint ─►  Crease (Real, Doc.Creases)   {A,B} + edge set + lines + CreaseWeight
+                           │              └─►  creaseVisual (Transient)   coloured by CreaseWeight; gap geom needs the two SolvedPieces
+                           └─►  SolvedPiece × 2 (Transient) ──────────────────────────────────────────────────┘
 ```
 
-- **Propose mints the Creases** (alongside Pieces; identity = the authoring seam edge). `CreaseMap`/`CreaseLines` become
-  the union over `Doc.Creases`, available *from propose* — no pre-solve gap (this is what "creases only at solve" stranded).
-- `creaseVisual` is **empty pre-solve** (no `SolvedPiece` images) and shows the gap once solved. It rots when **either**
-  parent changes: a `SolvedPiece` re-develops, **or** the `Crease` is `Invalidate()`d.
-- A `Crease` is a Real → **no stale flag.** The **piecer ops** manage its lifecycle (below); a surviving Crease calls
-  `Invalidate()` to rot its `creaseVisual`.
+## Lifecycle — the piecer ops, from propose
 
-## Lifecycle — the piecer ops manage creases, from propose
+Creases are minted at **propose** and maintained by the piecer ops (`Mint`/`Merge`/`DelPiece`/`Carve`/`Grow`/`Seed`).
 
-A crease **is** a piece boundary, so its lifecycle belongs to the ops that move boundaries. Each op's delta includes its
-crease create/destroy/merge, as a side-effect of the piece change:
+- **v1 = wholesale re-mint.** Because v1 does not preserve weights (see Deferred), each op's crease handling reduces to what
+  `CreaseMap` does *today*: on any `Invalidate()`, **re-derive the crease edge set from `PieceMap` and re-mint the Crease
+  Reals** (wholesale). **No per-op surgery** (Merge-union, `Subdivide`-midpoint-map, `SplitDisconnected`-re-identify) is
+  needed — those are the *durable* (weight-preserving) reconcile, deferred with the crease-identity gateway. So Merge,
+  Subdivide, Revert, etc. "just work" because nothing is carried across the op.
+- Pre-solve the ops still run this (creases exist from propose); only the `creaseVisual` *gap geometry* is absent until a solve.
+- The deferred **`Creaser`** isn't needed for lifecycle (the piecer owns it); a Creaser, if it exists, only edits weight/type.
 
-- `Mint` / split → **create** crease(s) along the new boundary.
-- `Merge` A+B → **destroy** the A–B crease; **merge** A–C + B–C into one AB–C crease (creases sharing a third neighbour coalesce).
-- `DelPiece` (delete + donate), `Carve`, `Grow` → reassign / move / destroy the affected creases.
-
-Consequences: the deferred **`Creaser`** is *not* needed for crease *lifecycle* — the piecer owns it; a Creaser, if it
-ever exists, only edits crease *weight/type* (the `creaseWeighting` interaction). Pre-solve the ops still run this logic
-(creases exist from propose); only the `creaseVisual` gap is absent until a solve.
-
-## Phase 1 — Crease becomes a Real (data layer; no weight, no solve)
+## Phase 1 — Crease becomes a Real (arch; no weight)
 
 - **Today:** `Pattern.CreaseMap` (Transient edge-keys) + `CreaseLines` (Transient GL buffer), grown from `PieceMap`.
-- **After:** each `Crease` Real (born at propose) owns its edge(s) + lines; `Doc.Creases` is the registry;
-  `CreaseMap`/`CreaseLines` retire, or become thin derived views over `Doc.Creases`.
-- The piecer ops gain create/destroy/merge crease logic. **Behavior-preserving *at the render level*** — creases look
-  identical (`CreaseMap`/`CreaseLines` output unchanged). But Crease Real **identity is NOT stable** in Phase 1: the ops
-  mint/destroy per boundary edit (the deferred crease-identity gateway). Phase 1 carries no `CreaseWeight`, so the ID
-  churn has no consequence yet. No `Align`.
+- **After:** each `Crease` Real (born at propose) owns its edge set + lines; `Doc.Creases` is the registry; `CreaseMap`/
+  `CreaseLines` retire or become thin derived views over `Doc.Creases`; the ops do the wholesale re-mint above.
+- **Behavior-preserving *at the render level*** — creases look identical. Crease Real **identity is NOT stable** (wholesale
+  re-mint per boundary edit — the deferred gateway). Phase 1 carries no `CreaseWeight`, so the ID churn has no consequence.
 
-## Phase 2 — `CreaseWeight` + `Align` + `creaseWeighting`
+## Phase 2 — `CreaseWeight` authoring + the widget (NO solve)
 
-- **`CreaseWeight`** (Real on each `Crease`). Post-solve, target seam `Cᵢ = lerp(Aᵢ, Bᵢ, w)` over the developed A↔B pairing.
-- **`Align`** — a **cold** Jiang deform: from the pristine anchor (the `SolvedPiece` "0"), pin both panels' seam to `C`
-  and solve (isometry-preserving) so they meet welded. Deterministic — same weight → same mesh, path-independent. Closed
-  geometry is a Transient (cold-refresh from anchor + weight + correspondence).
-- **`creaseWeighting` interaction:** select the red `creaseVisual` → three handles (**middle / A / B**) → drag sets `CreaseWeight`.
-  - Drag = **ephemeral warm preview** (live Jiang, view-only, discarded on release — never written to a Real). Aim the
-    warm target at the same `C` so the mouseup snap is small ("CAD-normal", not a pop).
-  - **Mouseup = commit:** one transaction sets `CreaseWeight` (Real); the close Transient cold-refreshes. Loading cursor
-    for the latency is fine.
-  - Undo / journal-replay / reload regenerate the identical mesh from the stored weight → Definition-of-Done satisfied.
+Author and *visualize* the weight; **no geometry deform yet** (the solve is deferred). This is the whole feature minus the solver.
 
-## Determinism contract
+- **`CreaseWeight` `{A,B}`** stored on each `Crease` (Real). Drives the `creaseVisual` **colour** (red open → green A / blue B).
+- **The widget** (on a selected `creaseVisual`): the crease starts **open** `(0,0)`. A **middle** grab — dragging in *any*
+  direction from mousedown increases **A and B together** (symmetric); an **A** grab increases A alone, a **B** grab increases
+  B alone (asymmetric). Drag distance from mousedown = the magnitude.
+- **Commit:** mouseup writes `CreaseWeight` in one transaction; the colour is `= f(weight)`, updated live. **No solve → no
+  warm/cold-drift concern this phase.**
+- Undo / journal-replay regenerate the weight + colour → Definition-of-Done (minus **Persisted** — see Deferred).
 
-- **`CreaseWeight` is the only authored state** (Real). Closed geometry and `creaseVisual` are Transients, **cold**-refreshed
-  from (anchor `SolvedPiece` + weight + correspondence). No warm/dragged state ever leaks into a Real.
-- Cold-from-anchor is *why* the weight is authoritative: the result never reads the flapped state, so an interactive drag
-  cannot accumulate drift (the Jiang solve is path-dependent when warm-started — hence warm=preview, cold=truth).
+## Determinism (this phase)
 
-## v1 limitations / deferred
+`CreaseWeight` is the only authored state (Real); the `creaseVisual` colour is a Transient `= f(weight)`. Trivially
+deterministic — there is no solve. The **cold-from-anchor / warm-preview–cold-commit** contract belongs to the **deferred
+`Align` phase** (a solve is what's path-dependent; there is none here).
 
-- **Ops blind-recreate → `CreaseWeight`s reset.** v1's ops remove+recreate the affected Creases, so their weights reset on
-  a boundary edit. Durable weights need the ops to *carry the weight over by authoring-seam identity* (mint-match, not blind
-  re-mint) — the crease-identity gateway. Punt it; log it.
-- **Weights are session-only — file persistence deferred (no sidecar).** `CreaseWeight` is authored Real state, so the DoD
-  ("**Persisted** — Reals round-trip through save/open") requires it be saved. **v1 does not** — weights reset to `0.5` on
-  reopen, and undo/journal-replay hold only within a session. **Named DoD deviation**; the save format (sidecar vs container)
-  is a follow-up spec (`SAVE-OPEN.md` currently saves mesh+partition only and re-derives creases).
-- **Per-crease solve (v1).** Each `Crease` Aligns **independently** (its own cold solve over its two SolvedPieces). This is
-  *not* globally consistent — where creases share a seam vertex (cones, loops) independent solves can pull that vertex to
-  different targets. v1 accepts that; the globally-**coupled** solve (one solve over all weighted creases — the
-  "can't-isolate-solve" point) is deferred.
-- **`Align` only** — no `Extend` (ruling-extension, the strain-free close for *inset* gaps).
-- **Jiang isn't built.** `Align` needs the quad/PQ isometric deform (Jiang 2020: diagonal-parallelogram isometry, planar via
-  **Varignon** even for warped quads, accordion-free because it never picks a diagonal). A **new engine beside `IsometricLM`**
-  (which is edge-length isometry: rigid for triangles, under-determined for quads), not a tweak.
-- **Scalar weight** only; the bezier / `BSpline`-seam per-vertex weight is the richer future edit (`src/BSpline.cs`).
+## Deferred (later phases / decisions)
+
+- **`Align` (the deform) — a whole later phase, gated on Jiang.** Each panel deforms *toward the other* per `{A,B}` (**not**
+  pin-to-a-computed-`C`). Its *contract* (inputs, the seam constraint, the non-conforming-tessellation pairing,
+  failure/residual, "meet welded" vs "stays developable") is **unspecified — spec it before building.** Needs the Jiang
+  quad-isometry engine (`docs/PAPER_JIANG2020.md`; `IsometricLM` is edge-length = triangle-only), a new engine, not built.
+  **Per-crease independent solve** for its v1; the globally-**coupled** solve (shared seam vertices / cones) is deferred.
+- **Durable weights + save/open.** v1 weights are **session-only** (no sidecar) *and* wholesale re-mint **resets** them — a
+  named deviation from the DoD **Persisted** criterion. Durable = ops carry the weight by authoring-seam identity + a save
+  format (sidecar vs container). `SAVE-OPEN.md` currently saves mesh+partition only and re-derives creases.
+- **`Extend`** — ruling-extension (the strain-free close for *inset* gaps), a second deform regime.
+- **Bezier / `BSpline`-seam** per-vertex weight — the richer future edit (`src/BSpline.cs`).
