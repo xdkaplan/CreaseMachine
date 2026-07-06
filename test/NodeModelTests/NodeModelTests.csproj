@@ -14,8 +14,8 @@
        The PieceSolver classes are `internal`; linking the sources makes them part of THIS
        assembly, so Program.cs can reference them. No test framework / NuGet restore. -->
   <ItemGroup>
-    <Compile Include="..\..\PieceSolver\Transient.cs" />
-    <Compile Include="..\..\PieceSolver\Real.cs" />
-    <Compile Include="..\..\PieceSolver\RenderData.cs" />
+    <Compile Include="..\..\PieceSolver\transients\Transient.cs" />
+    <Compile Include="..\..\PieceSolver\reals\Real.cs" />
+    <Compile Include="..\..\PieceSolver\graphics\RenderData.cs" />
   </ItemGroup>
 </Project>

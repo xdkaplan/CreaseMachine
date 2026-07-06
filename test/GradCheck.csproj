@@ -17,7 +17,7 @@
     <Compile Include="..\src\MeshIO.cs" />
     <Compile Include="..\src\FbxIO.cs" />
     <!-- the PieceSolver develop engine, so `perf -PieceSolve` can bench it in-process (it only needs Vec3 + Plankton) -->
-    <Compile Include="..\PieceSolver\IsometricLM.cs" />
+    <Compile Include="..\PieceSolver\solvers\IsometricLM.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
 </Project>
