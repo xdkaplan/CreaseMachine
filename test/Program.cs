@@ -103,6 +103,7 @@ class Program
         Console.WriteLine();
         UnweldTest();
         ObjRoundtripTest();
+        CreaseAdjacencyMatchesDeriveTest();
 
         Console.WriteLine();
         // Perf bench: time CHA in each config on realistic-sized meshes so we can SEE what's
@@ -829,6 +830,26 @@ class Program
             + "  verts " + nV + "->" + M.Vertices.Count + " expect " + (nV + seam) + " (" + vertsOk + ")"
             + "  map=" + mapOk + "  coincident=" + coincident);
         Console.WriteLine("  RESULT: " + ((facesOk && compsOk && vertsOk && mapOk && coincident) ? "PASS" : "FAIL"));
+    }
+
+    // crease-as-real gate: Pattern.ExtractCreaseAdjacency's per-pair union must equal the existing
+    // DeriveCreases wholesale set exactly (same edges, no drops/dupes), for the two-piece bumpy grid.
+    static void CreaseAdjacencyMatchesDeriveTest()
+    {
+        Console.WriteLine("=== ExtractCreaseAdjacency union == DeriveCreases (crease-as-real) ===");
+        PlanktonMesh P = BuildBumpyGrid(7); int nF = P.Faces.Count, nV = P.Vertices.Count;
+        double minx = double.MaxValue, maxx = double.MinValue;
+        for (int v = 0; v < nV; v++) { double x = P.Vertices[v].X; if (x < minx) minx = x; if (x > maxx) maxx = x; }
+        double mid = 0.5 * (minx + maxx); var pm = new int[nF];
+        for (int f = 0; f < nF; f++) { int[] fv = P.Faces.GetFaceVertices(f); double cx = 0; foreach (int v in fv) cx += P.Vertices[v].X; cx /= fv.Length; pm[f] = cx < mid ? 0 : 1; }
+        var pat = new Pattern(P, null); pat.PieceMap = pm;
+        var derived = pat.CreaseMap.Value; var adj = pat.ExtractCreaseAdjacency();
+        int union = 0; foreach (var kv in adj) union += kv.Value.Count;
+        bool countOk = union == derived.Count, coverOk = true;
+        foreach (long e in derived) { int hits = 0; foreach (var kv in adj) if (kv.Value.Contains(e)) hits++; if (hits != 1) { coverOk = false; break; } }
+        bool pairOk = adj.Count == 1 && adj.ContainsKey(new CreaseId(0, 1));
+        Console.WriteLine("  derived=" + derived.Count + " union=" + union + " (" + countOk + ")  pairs=" + adj.Count + " (" + pairOk + ")  cover=" + coverOk);
+        Console.WriteLine("  RESULT: " + ((countOk && coverOk && pairOk) ? "PASS" : "FAIL"));
     }
 
     // SAVE-OPEN gate: an unwelded (FBX-style) mesh + its partition -> WriteObj must RE-WELD + group -> LoadObj

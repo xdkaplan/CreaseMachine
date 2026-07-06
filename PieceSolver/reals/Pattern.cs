@@ -331,6 +331,30 @@ namespace PieceSolver
             if (changed) Invalidate();
         }
 
+        // ===================== crease-as-real (Task 3): per-pair adjacency + vertex-position lookup =====================
+
+        // Same edge set as DeriveCreases, but bucketed by the {A,B} piece pair instead of unioned wholesale —
+        // the per-Crease Edges a future Doc.Creases entry owns. Mesh + PieceMap only (no Doc/undo state).
+        public System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>> ExtractCreaseAdjacency()
+        {
+            var adj = new System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>>();
+            if (_mesh == null || PieceMap == null) return adj;
+            CreaseMachine.MeshOps.ForEachInteriorEdge(_mesh, (f1, f2, a, b) =>
+            {
+                if (f1 >= PieceMap.Length || f2 >= PieceMap.Length) return;
+                int p1 = PieceMap[f1], p2 = PieceMap[f2]; if (p1 == p2) return;
+                var id = new CreaseId(p1, p2);
+                if (!adj.TryGetValue(id, out var set)) { set = new System.Collections.Generic.HashSet<long>(); adj[id] = set; }
+                set.Add(EdgeKey(a, b));
+            });
+            return adj;
+        }
+        public (float, float, float) VertexPos(int v)
+        {
+            if (_mesh == null || v < 0 || v >= _mesh.Vertices.Count) return (0f, 0f, 0f);
+            var p = _mesh.Vertices[v]; return ((float)p.X, (float)p.Y, (float)p.Z);
+        }
+
         // ===================== regen (re-derive the cached crease view) =====================
 
         // The pull regen behind the CreaseMap Transient: build the crease set from the current PieceMap.
