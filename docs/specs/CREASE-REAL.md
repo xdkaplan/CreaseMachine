@@ -76,9 +76,13 @@ Creases are minted at **propose** and maintained by the piecer ops (`Mint`/`Merg
 Author and *visualize* the deform state; **no geometry deform yet** (the solve is deferred). The whole feature minus the solver.
 
 - **`Closed` + `Weight`** stored on each `Crease` (Real). Drive the `creaseVisual` **colour** (red open → green/blue as it closes).
-- **The widget** (on a selected `creaseVisual`): the crease starts **open** (`Closed=0`). A **middle** grab → increases
-  **`Closed`** (the zip — both sides tighten symmetrically); **A** / **B** grabs → shift **`Weight`** toward that side (rebalance).
-  Both act **from the current state** (dragging A at `Closed=0.9, Weight=0.1` shifts the balance from there, not from zero).
+- **The widget** (on a selected `creaseVisual`; the crease starts **open**, `Closed=0`): a **middle** grab → increases
+  **`Closed`** symmetrically (the zip; `Weight` unchanged). An **A** / **B** grab → **tightens *and* rebalances toward that
+  side**: while `Closed < 1` it *both* raises `Closed` and shifts `Weight` toward that pole; once `Closed = 1` (met) it can
+  only transfer close between the sides (`Weight` shifts, `Closed` stays 1). Rationale — **provisional, pending user test**:
+  every lace needs tightening, so a side grab shouldn't force a redundant "zip first, then rebalance"; one pull does both.
+  All grabs act **from the current state**. (Equivalent framing: the handles author per-side amounts `A`,`B`; stored
+  `Closed = A+B` capped at 1, `Weight = B/(A+B)` — which is *why* pulling A does both.)
 - **Commit:** mouseup writes `Closed`/`Weight` in one transaction; the colour is `= f(Closed, Weight)`, live. **No solve → no
   warm/cold-drift concern this phase.**
 - Undo / journal-replay regenerate the state + colour → Definition-of-Done (minus **Persisted** — see Deferred).
