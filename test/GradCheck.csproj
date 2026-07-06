@@ -26,6 +26,7 @@
     <Compile Include="..\PieceSolver\reals\CreaseId.cs" />
     <Compile Include="..\PieceSolver\reals\Crease.cs" />
     <Compile Include="..\PieceSolver\document\Tx.cs" />
+    <Compile Include="..\PieceSolver\document\Doc.cs" />
     <Compile Include="..\PieceSolver\transients\SolvedPiece.cs" />
     <Compile Include="..\PieceSolver\reals\Pattern.cs" />
     <Compile Include="Program.cs" />
