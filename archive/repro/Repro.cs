@@ -54,13 +54,6 @@ class Repro
                       steps, report, 0.05, beta, 0.0);
         DevelopabilityEnergy.AdaptiveDetMix = false;
 
-        // --- principled candidate: harmonic-mean energy (det/trace), exact gradient ---
-        DevelopabilityEnergy.HarmonicEnergy = true;
-        foreach (double beta in new double[] { 0.9, 0.5, 0.0 })
-            RunConfig("HARMONIC (det/trace), Mom=" + beta + " (Step=0.05)", LoadBinaryStl(StlPath),
-                      steps, report, 0.05, beta, 0.0);
-        DevelopabilityEnergy.HarmonicEnergy = false;
-
         // --- THE FIX: zero momentum at degenerate (isotropic) vertices ---
         // sep = (λ_max - λ_min)/(λ_max + λ_min) < 0.1 → eigenvector direction unreliable.
         // Zeroing vel there each step gives pure gradient descent at those vertices;
