@@ -67,6 +67,10 @@ namespace PieceSolver
     {
         public Pattern Pattern { get; private set; }                 // the (only, today) Store
         public Selection<PieceId> Pieces { get; } = new Selection<PieceId>();
+        // The Crease Reals keyed by {A,B} (parallel to Pieces). The Doc owns the collection; the reconcile that keeps
+        // it current is Crease.Reconcile(this) — domain logic on the Real, driven from the crease refresh. Holds parked
+        // (Active=false) creases too; cleared on Rebind / a fresh Seed. See docs/specs/CREASE-REAL.md.
+        public System.Collections.Generic.Dictionary<CreaseId, Crease> Creases { get; } = new System.Collections.Generic.Dictionary<CreaseId, Crease>();
 
         readonly Stack<IDelta> _undo = new Stack<IDelta>();
         readonly Stack<IDelta> _redo = new Stack<IDelta>();
@@ -90,7 +94,7 @@ namespace PieceSolver
 
         // Re-point at a fresh Store (mesh load / subdivide / reset) and drop the now-meaningless history +
         // selection + any open tx — deltas reference old face indices, so they cannot survive a re-mesh.
-        public void Rebind(Pattern pattern) { _open?.Cancel(); Pattern = pattern; _undo.Clear(); _redo.Clear(); _open = null; Pieces.ClearSilent(); }   // F-9: Cancel (not orphan) any open tx — first, while the OLD Pattern is still in place so its rollback inverts the right mesh (in practice _open is null here: Rebind runs between gestures)
+        public void Rebind(Pattern pattern) { _open?.Cancel(); Pattern = pattern; _undo.Clear(); _redo.Clear(); _open = null; Pieces.ClearSilent(); Creases.Clear(); }   // F-9: Cancel (not orphan) any open tx — first, while the OLD Pattern is still in place so its rollback inverts the right mesh (in practice _open is null here: Rebind runs between gestures)
 
         // The single monotonic id source for ALL Reals (today: Pattern pieces; future: Creases, Splines). EVERY id
         // is allocated here — Seed mints one per piece too — so the counter is the sole authority and never has to
