@@ -34,5 +34,23 @@ namespace PieceSolver
             }
             return new RenderData { Kind = RenderKind.Lines, Segments = pts.ToArray() };
         }
+
+        // Bring doc.Creases in sync with the current partition (doc.Pattern). PARK gone pairs (Active=false, kept),
+        // REHYDRATE returning ones (same object, Active=true), UPDATE surviving edges in place (SetEquals-guarded,
+        // so an unchanged seam doesn't re-grow its GL buffer), MINT new pairs. Provisional Phase-1 plumbing: a
+        // stateless recompute can't carry Closed/Weight across journal-replay/save — Phase 2 moves lifecycle into
+        // the tx. The caller purges parked entries on Seed/Rebind (bounds the pool).
+        public static void Reconcile(Doc doc)
+        {
+            if (doc?.Pattern == null) return;
+            var creases = doc.Creases;
+            var adjacency = doc.Pattern.ExtractCreaseAdjacency();
+            foreach (var kv in creases) if (kv.Value.Active && !adjacency.ContainsKey(kv.Key)) kv.Value.Active = false;
+            foreach (var kv in adjacency)
+            {
+                if (creases.TryGetValue(kv.Key, out var c)) { c.Active = true; if (!c.Edges.SetEquals(kv.Value)) c.SetEdges(kv.Value); }
+                else { var pat = doc.Pattern; c = new Crease(kv.Key, v => pat.VertexPos(v)); creases[kv.Key] = c; c.SetEdges(kv.Value); }
+            }
+        }
     }
 }
