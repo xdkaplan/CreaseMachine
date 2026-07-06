@@ -25,6 +25,7 @@ namespace NodeModelTests
                 RealInvalidateCascades();
                 IdempotentShortCircuitAndDiamondTerminates();
                 CreaseIdCanonicalAndEquates();
+                CreaseLinesGrowFromEdges();
 
                 Console.WriteLine("ALL PASS");
                 return 0;
@@ -112,6 +113,17 @@ namespace NodeModelTests
             Assert(x == y && x.GetHashCode() == y.GetHashCode(), "order-independent equality+hash");
             Assert(new CreaseId(2, 5) != new CreaseId(2, 6), "distinct pairs differ");
             Assert(CreaseId.Name(1) == "1 Crease" && CreaseId.Name(3) == "3 Creases", "plural name");
+        }
+
+        static void CreaseLinesGrowFromEdges()
+        {
+            (float, float, float) Pos(int i) => (i, 0f, 0f);
+            var c = new Crease(new CreaseId(0, 1), Pos);
+            c.SetEdges(new System.Collections.Generic.HashSet<long> { ((long)2 << 32) | (uint)3 });
+            var rd = c.Lines.Value;
+            Assert(rd.Segments.Length == 6 && rd.Segments[0] == 2f && rd.Segments[3] == 3f, "one edge -> endpoints x=2,3");
+            c.SetEdges(new System.Collections.Generic.HashSet<long>());
+            Assert(c.Lines.Value.Segments.Length == 0, "cleared -> empty after regrow");
         }
     }
 }
