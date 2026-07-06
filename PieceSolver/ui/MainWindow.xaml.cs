@@ -38,7 +38,7 @@ namespace PieceSolver
         string _meshPath;            // source mesh path, so Revert can reload the input from disk
         string _docPath;             // current .obj DOCUMENT path (Ctrl+S target); set by Open / Save As. Distinct from _meshPath (Revert source / import).
         bool _dirty;                 // unsaved document state (a piece edit / new partition since the last Save/Open); gates the discard prompt
-        bool _glInit, _meshDirty, _reframe, _rulingsDirty;   // _reframe: re-fit camera next upload; _rulingsDirty: recompute ruling overlay
+        bool _glInit, _meshDirty, _reframe;   // _reframe: re-fit camera next upload
         int _depthRbo, _depthW, _depthH;            // our depth attachment (GLWpfControl FBO is colour-only)
 
         // Display state (render-only). Facet (smooth<->faceted) is a shader uniform from _sim.Facet.
@@ -249,17 +249,6 @@ namespace PieceSolver
             PresetBButton.Click += (s, e) => _sim.ApplyPreset('B');
             PresetCButton.Click += (s, e) => _sim.ApplyPreset('C');
             PresetDButton.Click += (s, e) => _sim.ApplyPreset('D');
-            // recompute the ruling overlay when its toggle flips (so it appears without needing a solve)
-            _sim.PropertyChanged += (s, e) => {
-                if (e.PropertyName == nameof(SimSettings.ShowRuling))
-                {
-                    _rulingsDirty = true;
-                    // When the ruling overlay is switched on, force the Neutral Light matcap as the base
-                    // beneath the grain (MVP: no restore-on-off logic yet, by request).
-                    if (_sim.ShowRuling && _neutralLightMc >= 0) ApplyMatcap(_neutralLightMc);
-                    _gl?.InvalidateVisual();
-                }
-            };
 
             // Collapse chevron at each panel's inner-top corner toggles collapse/expand.
             LeftCollapseBtn.Click += (s, e) => ToggleCollapse(LeftCol, ref _leftRestore);
@@ -800,7 +789,7 @@ namespace PieceSolver
                 _session = authoring;                            // restore the authoring session (Pattern still coupled to it)
                 UploadForDisplay();                              // Display==Developed (set above) => governed _developed; else authoring
                 if (_hasFlat && _flatRenderer != null && _flat != null) { _flatRenderer.Upload(_flat); PlaceFlat(); }
-                _meshDirty = false; _rulingsDirty = true; _ribbonDirty = true;     // mesh just uploaded; recompute rulings + re-upload the seam-gap ribbon
+                _meshDirty = false; _ribbonDirty = true;     // mesh just uploaded; re-upload the seam-gap ribbon
                 RefreshSeamDisplay();
                 if (!double.IsNaN(_bakeStrain)) _sim.StrainPct = _bakeStrain;
                 Title = "PieceSolver — " + (_bakeToken.IsCancellationRequested ? "cancelled · " : "") + _bakeSummary;
@@ -2204,7 +2193,6 @@ namespace PieceSolver
             if (!_glInit)
             {
                 _renderer = new MeshView();
-                _renderer.SetNoiseVolume(NoiseVolume.Blue(64, 1337), 64);    // solid blue-noise volume for the surface LIC
                 _flatRenderer = new MeshView(); _flatRenderer.EnsureProgram();   // BFF flat map, drawn beside M
                 _flatRenderer.ShowEdges = true;   // M' is flat (uniform shading) -> reveal its triangulation with edges
                 _grid = new GroundGrid();
@@ -2331,27 +2319,6 @@ namespace PieceSolver
                 _renderer.ShowSeamGaps = _sim.ShowSeamGaps && _view.Display == DisplaySource.Developed;   // red seam-gap ribbon: Developed view only, toggle-gated
 
                 _renderer.ShowPieces = _view.Display == DisplaySource.Pieces; _renderer.InsetWidth = (float)_sim.InsetWidthFrac * Math.Max(1e-4f, _renderer.Radius);   // per-piece view; live inset width (world-relative)
-                // Surface-LIC field (modulates the matcap). Recompute only when the mesh/mode changed.
-                _renderer.LicMode = _sim.ShowRuling ? 1 : 0;
-                if (_sim.ShowRuling && _renderer.HasMesh && _session != null && _rulingsDirty && !_baking)
-                {
-                    float fmax;
-                    var fld = RulingField.ComputeField(_session.Mesh, out fmax);
-                    _renderer.SetField(fld, fmax);
-                    _rulingsDirty = false;
-                }
-                // Surface-LIC scale, derived from the noise TEXEL size so consecutive march taps stay
-                // CORRELATED (~1 texel/tap) -> coherent streaks. The old 0.03*Radius step was ~4 texels
-                // per tap, so the 24-tap convolution sampled decorrelated noise and washed out to a flat
-                // grey ("scale massively off"). NoiseVolume is 64^3, repeated LIC_TILES across the model.
-                float licTiles = MathF.Max(2f, (float)_sim.LicGrain), NOISE_N = 64f;
-                float licExtent = MathF.Max(1e-3f, 2f * _renderer.Radius);
-                _renderer.NoiseFreq   = licTiles / licExtent;
-                _renderer.LicStep     = licExtent / (licTiles * NOISE_N);   // one noise texel per march tap
-                _renderer.LicTaps     = System.Math.Clamp(_sim.LicLength, 2, 64);
-                _renderer.LicStrength = MathF.Max(0f, MathF.Min(1f, (float)_sim.LicAlpha));
-                _renderer.CurvMin = (float)System.Math.Clamp(_sim.LicCurvMin, 0.0, 1.0);
-                _renderer.CurvMax = MathF.Max(_renderer.CurvMin + 0.01f, (float)System.Math.Clamp(_sim.LicCurvMax, 0.0, 1.0));   // keep max > min (smoothstep)
                 _renderer.ShowSeams = _sim.FixBSplineEdges;
                 if (_sim.FixBSplineEdges && _renderer.HasMesh && _seamsDirty && !_baking)
                 {

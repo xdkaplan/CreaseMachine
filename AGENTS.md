@@ -240,7 +240,7 @@ dotnet build PieceSolver/PieceSolver.csproj -c Release && PieceSolver/bin/Releas
   `IsometricLM.cs`** directly — no subprocess, no IPC. This is why Plankton was retargeted to
   `netstandard2.0` (loads in both the net48 plugin and net8 here).
 - **3D via OpenTK + GLWpfControl** (`MeshView.cs`): MatCap shader, Z-up orbit camera, own per-frame depth
-  renderbuffer (GLWpfControl's framebuffer is colour-only). Overlays: ruling lines + B-spline seam wires.
+  renderbuffer (GLWpfControl's framebuffer is colour-only). Overlays: B-spline seam wires + proposed-crease wires + the seam-gap ribbon.
 - **MVVM** (`SimSettings.cs`): panel controls two-way bind to a view-model, not code-behind. 4-panel
   docked layout (fixed top/bottom bars, drag-resizable left/right panels, centre viewport).
 - **Command sink + journal** (`Journal.cs`): every action routes through one `Execute(StudioCommand,

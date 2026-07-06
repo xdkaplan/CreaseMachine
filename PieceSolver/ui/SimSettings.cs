@@ -178,30 +178,10 @@ namespace PieceSolver
         double _brushSize = 5.0;   // notch 5 (default) = world radius 0.8
         public double BrushSize { get => _brushSize; set => Set(ref _brushSize, value); }
 
-        // Ruling-line overlay: a curvature-driven LIC grain painted on M (the developable "grain"),
-        // modulating the matcap. Off by default.
-        bool _showRuling;
-        public bool ShowRuling { get => _showRuling; set => Set(ref _showRuling, value); }
-
         // Seam-gap ribbon (display): overlay the red bridging mesh over Free-float seam gaps (SEAM-GAP-RIBBON.md).
         // Default ON — self-hiding where seams close, so it only shows real error.
         bool _showSeamGaps = true;
         public bool ShowSeamGaps { get => _showSeamGaps; set => Set(ref _showSeamGaps, value); }
-
-        // LIC grain tuning (applies to BOTH Ruling and Gradient modes). All three feed shader uniforms
-        // pushed every frame, so they retune live with no shader recompile.
-        double _licGrain = 10.0;    // grain fineness: noise tiles across the model (higher = finer hairs)
-        int    _licLength = 30;     // streak length (high-confidence max): convolution taps each side (uLicTaps)
-        double _licAlpha = 0.7;     // grain alpha / depth (high-confidence max, uLicStrength); ruling scales by confidence
-        // Ruling curvature remap (levels): kappa_max (= 1/radius-of-max-curvature) is bunched, so a linear
-        // map under/over-reads. smoothstep(min,max,kappa_max) windows the active band - below Curv min reads
-        // flat (no hairs), above Curv max reads fully curved (bold hairs). Both live.
-        double _licCurvMin = 0.05, _licCurvMax = 0.2;
-        public double LicGrain { get => _licGrain; set => Set(ref _licGrain, value); }
-        public int LicLength { get => _licLength; set => Set(ref _licLength, value); }
-        public double LicAlpha { get => _licAlpha; set => Set(ref _licAlpha, value); }
-        public double LicCurvMin { get => _licCurvMin; set => Set(ref _licCurvMin, value); }
-        public double LicCurvMax { get => _licCurvMax; set => Set(ref _licCurvMax, value); }
 
         // Pin each patch boundary onto a low-DOF degree-3 B-spline "bent wire" (~1 control point per
         // SeamRatio mesh points) and hold it fixed during the solve, so seams are smooth + shared.
