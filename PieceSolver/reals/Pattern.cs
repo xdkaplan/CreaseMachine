@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using OpenTK.Mathematics;
 using Plankton;
 using CreaseMachine;
 
@@ -31,12 +30,10 @@ namespace PieceSolver
         // overlay + piece viz. PULL: lazily (re)derived from PieceMap (DeriveCreases) on read; marked stale by
         // Invalidate after any PieceMap change. The Seed bootstrap PUSHes a provisional set via .Supply (see
         // SeedCreaseEdges). Lossy — rebuilt wholesale, no per-crease identity. See AGENTS.md (Real/Transient).
+        // CreaseMap is now ONLY the pre-piece propose bootstrap (SeedCreaseEdges Supplies a provisional set;
+        // Pattern.Seed peeks it to flood-fill the initial pieces). Rendered creases no longer grow from here —
+        // they come from Doc.Creases (Crease.Reconcile + each Crease's own Lines Transient; see Crease.cs).
         public readonly Transient<HashSet<long>> CreaseMap;
-        // DERIVED wire overlay: the GL_LINES segment buffer for the proposed-crease wires. GROWN from CreaseMap +
-        // the held mesh's vertex positions (DeriveCreaseLines) — pure, no render/editor state. Downstream of
-        // CreaseMap (NOT Pattern): it derives from the crease SET, making Pattern -> CreaseMap -> CreaseLines the
-        // first multi-level edge in the refresh graph (a PieceMap change rots CreaseMap, which rots this in turn).
-        public readonly Transient<RenderData> CreaseLines;
 
         // PER-PIECE developed-geometry cache (Free-float incremental Solve; docs/specs/INCREMENTAL-SOLVE.md).
         // Keyed by stable piece id; each entry is a LEAF Transient the delta rots BY ID (RotTouched in Apply/
@@ -53,8 +50,6 @@ namespace PieceSolver
             CreaseMap = new Transient<HashSet<long>>(DeriveCreases);
             AddDownstream(CreaseMap);   // refresh-graph edges: both derive from PieceMap, so a PieceMap change rots both
             AddDownstream(_geometry);
-            CreaseLines = new Transient<RenderData>(DeriveCreaseLines);
-            CreaseMap.AddDownstream(CreaseLines);   // downstream of CreaseMap (the crease set), NOT Pattern
         }
 
         // ===================== ops (mutate the authoritative partition) =====================
@@ -332,6 +327,30 @@ namespace PieceSolver
             if (changed) Invalidate();
         }
 
+        // ===================== crease-as-real (Task 3): per-pair adjacency + vertex-position lookup =====================
+
+        // Same edge set as DeriveCreases, but bucketed by the {A,B} piece pair instead of unioned wholesale —
+        // the per-Crease Edges a future Doc.Creases entry owns. Mesh + PieceMap only (no Doc/undo state).
+        public System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>> ExtractCreaseAdjacency()
+        {
+            var adj = new System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>>();
+            if (_mesh == null || PieceMap == null) return adj;
+            CreaseMachine.MeshOps.ForEachInteriorEdge(_mesh, (f1, f2, a, b) =>
+            {
+                if (f1 >= PieceMap.Length || f2 >= PieceMap.Length) return;
+                int p1 = PieceMap[f1], p2 = PieceMap[f2]; if (p1 == p2) return;
+                var id = new CreaseId(p1, p2);
+                if (!adj.TryGetValue(id, out var set)) { set = new System.Collections.Generic.HashSet<long>(); adj[id] = set; }
+                set.Add(EdgeKey(a, b));
+            });
+            return adj;
+        }
+        public (float, float, float) VertexPos(int v)
+        {
+            if (_mesh == null || v < 0 || v >= _mesh.Vertices.Count) return (0f, 0f, 0f);
+            var p = _mesh.Vertices[v]; return ((float)p.X, (float)p.Y, (float)p.Z);
+        }
+
         // ===================== regen (re-derive the cached crease view) =====================
 
         // The pull regen behind the CreaseMap Transient: build the crease set from the current PieceMap.
@@ -351,29 +370,6 @@ namespace PieceSolver
                 set.Add(EdgeKey(a, b));
             }
             return set;
-        }
-
-        // The pull regen behind the CreaseLines Transient: build the GL_LINES segment buffer from the current
-        // CreaseMap, placing each crease edge on the held mesh's vertex positions. Pure — no render/editor state.
-        RenderData DeriveCreaseLines()
-        {
-            var empty = new RenderData { Kind = RenderKind.Lines, Segments = Array.Empty<float>() };
-            if (_mesh == null) return empty;
-            var creaseMap = CreaseMap.Value;
-            if (creaseMap == null || creaseMap.Count == 0) return empty;
-            var P = _mesh;
-            int nV = P.Vertices.Count;
-            var pts = new List<float>();
-            foreach (long key in creaseMap)
-            {
-                int a = (int)(key >> 32), b = (int)(key & 0xFFFFFFFFL);
-                if (a < 0 || b < 0 || a >= nV || b >= nV) continue;
-                if (P.Vertices[a].IsUnused || P.Vertices[b].IsUnused) continue;
-                var pa = P.Vertices[a]; var pb = P.Vertices[b];
-                pts.Add((float)pa.X); pts.Add((float)pa.Y); pts.Add((float)pa.Z);
-                pts.Add((float)pb.X); pts.Add((float)pb.Y); pts.Add((float)pb.Z);
-            }
-            return new RenderData { Kind = RenderKind.Lines, Segments = pts.ToArray() };
         }
 
         // ===================== transactions (ITxAble) =====================
@@ -397,7 +393,7 @@ namespace PieceSolver
 
         // Delta-driven per-piece rot (INCREMENTAL-SOLVE §5): a delta touches the pieces named by each Op's
         // From/To, so rot exactly those caches. An absent id needs no rot — it's born stale when next created.
-        // The wholesale Transients (CreaseMap/Geometry/CreaseLines) already rotted via Invalidate() above.
+        // The wholesale Transients (CreaseMap/Geometry) already rotted via Invalidate() above.
         void RotTouched(PieceDelta pd)
         {
             foreach (var o in pd.Ops)
@@ -491,7 +487,7 @@ namespace PieceSolver
 
         // The faces whose centroid is within `radius` of `center`. The shared footprint loop behind Paint
         // (which reassigns them) and the remove gesture's Mark (which accumulates them) — invoked per dab.
-        public IEnumerable<int> FacesUnderBrush(Vector3 center, double radius)
+        public IEnumerable<int> FacesUnderBrush(PlanktonXYZ center, double radius)
         {
             if (_mesh == null) yield break;
             var P = _mesh;
@@ -501,8 +497,10 @@ namespace PieceSolver
             {
                 if (P.Faces[f].IsUnused) continue;
                 int[] fv = P.Faces.GetFaceVertices(f); if (fv.Length != 3) continue;
-                Vector3 c = (BV(P, fv[0]) + BV(P, fv[1]) + BV(P, fv[2])) * (1f / 3f);
-                if ((c - center).LengthSquared <= R2) yield return f;
+                PlanktonXYZ a = BV(P, fv[0]), b = BV(P, fv[1]), c2 = BV(P, fv[2]);
+                float cx = (a.X + b.X + c2.X) / 3f, cy = (a.Y + b.Y + c2.Y) / 3f, cz = (a.Z + b.Z + c2.Z) / 3f;
+                float dx = cx - center.X, dy = cy - center.Y, dz = cz - center.Z;
+                if (dx * dx + dy * dy + dz * dz <= R2) yield return f;
             }
         }
 
@@ -510,6 +508,6 @@ namespace PieceSolver
 
         public static long EdgeKey(int a, int b) { int lo = Math.Min(a, b), hi = Math.Max(a, b); return ((long)lo << 32) | (uint)hi; }
         static int DictGet(Dictionary<int, int> d, int k) => d.TryGetValue(k, out var v) ? v : 0;
-        static Vector3 BV(PlanktonMesh P, int i) { var v = P.Vertices[i]; return new Vector3((float)v.X, (float)v.Y, (float)v.Z); }
+        static PlanktonXYZ BV(PlanktonMesh P, int i) { var v = P.Vertices[i]; return new PlanktonXYZ((float)v.X, (float)v.Y, (float)v.Z); }
     }
 }

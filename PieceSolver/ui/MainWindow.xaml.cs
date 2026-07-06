@@ -465,6 +465,7 @@ namespace PieceSolver
                 _doc.Pattern.PieceMap = importedPieceMap;
                 int mx = -1; for (int i = 0; i < importedPieceMap.Length; i++) if (importedPieceMap[i] > mx) mx = importedPieceMap[i];
                 _doc.BumpIdsAbove(mx);
+                RebuildCreaseOverlay();
             }
             InvalidateDeveloped();         // authoring mesh changed -> stale the developed view (falls back to authoring until re-Solve). Becomes a real cascade edge once the mesh is a node.
             _reframe = true;          // new mesh -> re-fit the camera on the next upload
@@ -784,7 +785,7 @@ namespace PieceSolver
                     // developed mesh stays hidden behind it unless the Piecer-view decorations come off. Drop the
                     // piece colours + crease wires — DISPLAY only; the Pattern / CreaseMap data survive.
                     _view.Display = DisplaySource.Developed; _pieceDirty = true;   // Solve shows the developed mesh; Developed => pieces off (no occlusion)
-                    _creaseCount = 0; _creaseDirty = true;   // drop the crease wires (CreaseLines grows empty once cleared)
+                    _creaseCount = 0; _creaseDirty = true;   // drop the crease wires (re-staged empty next OnRender)
                 }
                 _session = authoring;                            // restore the authoring session (Pattern still coupled to it)
                 UploadForDisplay();                              // Display==Developed (set above) => governed _developed; else authoring
@@ -994,6 +995,7 @@ namespace PieceSolver
             SeedCreaseEdges();          // provisional crease set into _doc.Pattern.CreaseMap
             _view.Piecer?.ClearSelection();  // ids are renumbered by Seed (matches the old SeedRegions resetting _brushRegion)
             _doc.ClearHistory();        // Chapter reset: the re-partition invalidates the undo/redo deltas
+            _doc.Creases.Clear();       // purge parked creases: a fresh partition invalidates any prior identity
             _doc.Pattern?.Seed();           // flood-fill the pieces across non-crease edges
             _doc.Pattern?.Invalidate();     // rot downstreams: CreaseMap regrows to the real piece-boundary creases
             RebuildCreaseOverlay();
@@ -1014,13 +1016,14 @@ namespace PieceSolver
             _doc.Pattern.CreaseMap.Supply(set);   // Supply the provisional set; Seed peeks it, then Invalidate marks it stale
         }
 
-        // Mark the crease render stale: Pattern's Grown CreaseLines Transient grows the actual segment buffer on
-        // read in OnRender (from CreaseMap + the held mesh). This is now just the "crease render needs re-staging"
-        // trigger — no CPU build here. Called from Doc.Changed + the RefreshCreaseOverlay editor hook.
+        // Bring doc.Creases in sync with the current partition (parks/rehydrates/mints — Crease.Reconcile), then
+        // mark the crease render stale: each active Crease's Grown Lines Transient grows its segment buffer on
+        // read in OnRender. Called from Doc.Changed + the RefreshCreaseOverlay editor hook.
         void RebuildCreaseOverlay()
         {
-            var creaseMap = _doc.Pattern?.CreaseMap.Value;   // Transient: lazily derived from PieceMap
-            _creaseCount = creaseMap?.Count ?? 0;            // gates ShowCreases + feeds the proposal status/title
+            Crease.Reconcile(_doc);           // creases follow the current partition (parks/rehydrates/mints)
+            int n = 0; foreach (var c in _doc.Creases.Values) if (c.Active) n += c.Edges.Count;
+            _creaseCount = n;                 // gates ShowCreases + status
             _creaseDirty = true;
             _gl?.InvalidateVisual();
         }
@@ -1079,7 +1082,7 @@ namespace PieceSolver
             if (_doc.Pattern != null) { _doc.Pattern.CreaseMap.Clear(); _doc.Pattern.PieceMap = null; }
             _view.Piecer?.ClearSelection();
             _view.ActiveEditor = null;     // no proposal -> the brush is unavailable (was: _faceRegion == null)
-            _creaseCount = 0; _creaseDirty = true;   // drop the crease wires (CreaseLines grows empty once cleared)
+            _creaseCount = 0; _creaseDirty = true;   // drop the crease wires (re-staged empty next OnRender)
             _view.Display = DisplaySource.Authoring; _doc.Pattern?.Geometry.Clear(); _pieceDirty = true;   // OnRender turns the piece view off + frees the buffer
         }
 
@@ -1127,7 +1130,7 @@ namespace PieceSolver
         // topology. Isolated from RebuildPieces' pure derivation (pre-I2 untangle; NODE-MODEL-IMPL §3).
         void EnsurePieceMap(int nF)
         {
-            if (_doc.Pattern.PieceMap == null || _doc.Pattern.PieceMap.Length != nF) _doc.Pattern.Seed();
+            if (_doc.Pattern.PieceMap == null || _doc.Pattern.PieceMap.Length != nF) { _doc.Pattern.Seed(); RebuildCreaseOverlay(); }
         }
 
         // PURE derivation: PieceMap (+ its derived creaseMap) -> the 5 SPLIT render buffers + the groove inset.
@@ -1958,6 +1961,7 @@ namespace PieceSolver
                 _doc.Pattern.PieceMap = pieceMap;
                 int mx = -1; for (int i = 0; i < pieceMap.Length; i++) if (pieceMap[i] > mx) mx = pieceMap[i];
                 _doc.BumpIdsAbove(mx);
+                RebuildCreaseOverlay();
             }
             _view.ActiveEditor = _view.Piecer;   // restored partition -> piecing phase
             RebuildPieces();                     // derive CreaseMap, build piece buffers, Display = Pieces
@@ -2220,11 +2224,12 @@ namespace PieceSolver
                 _envDirty = false;
             }
             // staged proposed-crease line vertices (GL thread); gate on !_baking like the mesh upload
-            // pull the crease geometry from Pattern's Grown CreaseLines Transient + stage it (Real -> RenderData -> GL).
+            // pull the crease geometry from every ACTIVE Doc.Crease's Grown Lines Transient + stage it (Real -> RenderData -> GL).
             if (_creaseDirty && !_baking && _renderer != null)
             {
-                var creaseRd = _doc.Pattern?.CreaseLines.Value;   // Grown: grows fresh on read
-                _renderer.SetCreases(creaseRd?.Segments ?? System.Array.Empty<float>());
+                var pts = new System.Collections.Generic.List<float>();
+                foreach (var c in _doc.Creases.Values) if (c.Active) { var seg = c.Lines.Value.Segments; if (seg != null) pts.AddRange(seg); }
+                _renderer.SetCreases(pts.ToArray());
                 _creaseDirty = false;
             }
             // I2a: pull the Pieces SPLIT geometry from the Pattern Real (Supplied by RebuildPieces) + stage it.

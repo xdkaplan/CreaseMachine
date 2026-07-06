@@ -24,6 +24,9 @@ namespace NodeModelTests
                 SupplyCascadesDownstream();
                 RealInvalidateCascades();
                 IdempotentShortCircuitAndDiamondTerminates();
+                CreaseIdCanonicalAndEquates();
+                CreaseLinesGrowFromEdges();
+                CreaseReconcileViaDocParksRehydrates();
 
                 Console.WriteLine("ALL PASS");
                 return 0;
@@ -102,6 +105,51 @@ namespace NodeModelTests
             // Re-rotting an already-stale node is a harmless no-op.
             d.Rot();
             Assert(d.IsStale, "Rot on an already-stale node is a no-op");
+        }
+
+        static void CreaseIdCanonicalAndEquates()
+        {
+            var x = new CreaseId(5, 2); var y = new CreaseId(2, 5);
+            Assert(x.A == 2 && x.B == 5, "canonical A=min");
+            Assert(x == y && x.GetHashCode() == y.GetHashCode(), "order-independent equality+hash");
+            Assert(new CreaseId(2, 5) != new CreaseId(2, 6), "distinct pairs differ");
+            Assert(CreaseId.Name(1) == "1 Crease" && CreaseId.Name(3) == "3 Creases", "plural name");
+        }
+
+        static void CreaseLinesGrowFromEdges()
+        {
+            (float, float, float) Pos(int i) => (i, 0f, 0f);
+            var c = new Crease(new CreaseId(0, 1), Pos);
+            c.SetEdges(new System.Collections.Generic.HashSet<long> { ((long)2 << 32) | (uint)3 });
+            var rd = c.Lines.Value;
+            Assert(rd.Segments.Length == 6 && rd.Segments[0] == 2f && rd.Segments[3] == 3f, "one edge -> endpoints x=2,3");
+            c.SetEdges(new System.Collections.Generic.HashSet<long>());
+            Assert(c.Lines.Value.Segments.Length == 0, "cleared -> empty after regrow");
+        }
+
+        static void CreaseReconcileViaDocParksRehydrates()
+        {
+            var M = new Plankton.PlanktonMesh();
+            for (int x = 0; x <= 2; x++) for (int y = 0; y <= 1; y++) M.Vertices.Add(x, y, 0);   // 3x2 grid
+            int V(int x, int y) => x * 2 + y;
+            M.Faces.AddFace(V(0, 0), V(1, 0), V(1, 1), V(0, 1));   // face 0 (left)
+            M.Faces.AddFace(V(1, 0), V(2, 0), V(2, 1), V(1, 1));   // face 1 (right)
+            var pat = new Pattern(M, null);
+            var doc = new Doc(); doc.Rebind(pat);
+
+            pat.PieceMap = new int[] { 0, 1 }; Crease.Reconcile(doc);
+            Assert(doc.Creases.ContainsKey(new CreaseId(0, 1)) && doc.Creases[new CreaseId(0, 1)].Active, "seam {0,1} minted, active");
+            var c01 = doc.Creases[new CreaseId(0, 1)];
+            int edges0 = c01.Edges.Count; c01.Lines.Value.ToString();   // grow Lines so the SetEquals guard is observable
+
+            pat.PieceMap = new int[] { 0, 0 }; Crease.Reconcile(doc);   // merged -> no seam
+            Assert(!doc.Creases[new CreaseId(0, 1)].Active && ReferenceEquals(doc.Creases[new CreaseId(0, 1)], c01), "parked, SAME object");
+
+            pat.PieceMap = new int[] { 0, 1 }; Crease.Reconcile(doc);   // back
+            Assert(doc.Creases[new CreaseId(0, 1)].Active && ReferenceEquals(doc.Creases[new CreaseId(0, 1)], c01), "rehydrated SAME object");
+
+            Crease.Reconcile(doc);   // no partition change
+            Assert(c01.Lines.Peek(out _), "SetEquals guard: unchanged seam did NOT re-grow its Lines");
         }
     }
 }

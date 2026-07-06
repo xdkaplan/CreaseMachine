@@ -16,6 +16,18 @@
   <ItemGroup>
     <Compile Include="..\..\PieceSolver\transients\Transient.cs" />
     <Compile Include="..\..\PieceSolver\reals\Real.cs" />
+    <Compile Include="..\..\PieceSolver\reals\CreaseId.cs" />
     <Compile Include="..\..\PieceSolver\graphics\RenderData.cs" />
+    <Compile Include="..\..\PieceSolver\reals\Crease.cs" />
+    <Compile Include="..\..\PieceSolver\reals\PieceId.cs" />
+    <Compile Include="..\..\PieceSolver\document\Tx.cs" />
+    <Compile Include="..\..\PieceSolver\transients\SolvedPiece.cs" />
+    <Compile Include="..\..\PieceSolver\reals\Pattern.cs" />
+    <Compile Include="..\..\PieceSolver\document\Doc.cs" />
+    <Compile Include="..\..\src\MeshOps.cs" />
+    <Compile Include="..\..\src\Vec3.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Plankton"><HintPath>..\..\lib\Plankton.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
