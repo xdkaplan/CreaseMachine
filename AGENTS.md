@@ -145,7 +145,12 @@ See [`docs/PERF-CHA.md`](docs/PERF-CHA.md) for the optimization history and numb
 
 ## Headless tooling (Rhino-less)
 
-Two front-ends over the same engine, for development / fabrication exploration without Rhino:
+Front-ends over the same engine, for development / fabrication exploration without Rhino:
+
+> **Retired code lives under `archive/`** (the name is **Archive**, *not* "attic"), matching the
+> existing `docs/archive/` for docs. Archived projects are frozen — kept for history/reference,
+> not actively maintained. Today: `archive/gui/` (legacy subprocess GUI) and `archive/repro/`
+> (frozen racking experiment).
 
 - **`cli/`** (`CreaseCLI` → `crease.exe`): a stateful REPL. `load` a mesh, then `run N [params]`
   to bake it incrementally (Nesterov velocity persists across runs for continuity). Numeric
@@ -153,14 +158,14 @@ Two front-ends over the same engine, for development / fabrication exploration w
   `reset`, `stats`, `zero-momentum`, `export <file.obj|.ply>` (PLY carries per-vertex
   developability energy as vertex colour). Metrics per run: developability `sumE` (regularizers
   excluded), `maxGrad`, `panels`, `crazeRMS`, `maxDih` (crease cutoff = `CrazeBand`).
-- **`gui/`** (`CreaseGUI` → `CreaseGUI.exe`, *legacy — superseded by the in-process PieceSolver app*): a basic WinForms control panel that **drives
+- **`archive/gui/`** (`CreaseGUI` → `CreaseGUI.exe`, *legacy — superseded by the in-process PieceSolver app; archived*): a basic WinForms control panel that **drives
   `crease.exe` as a subprocess** (composes commands → stdin, streams output → log). No 3D viewer;
   Export writes PLY/OBJ for MeshLab/Blender/Rhino, with an optional auto-export-to-watch-file for
   live-reload review. Locates `crease.exe` in `cli/bin` (Browse fallback).
 
 ```sh
 dotnet build cli/CreaseCLI.csproj -c Release && cli/bin/Release/net48/crease.exe
-dotnet build gui/CreaseGUI.csproj -c Release && gui/bin/Release/net48/CreaseGUI.exe
+dotnet build archive/gui/CreaseGUI.csproj -c Release && archive/gui/bin/Release/net48/CreaseGUI.exe
 ```
 
 Both compile the Rhino-free engine sources directly (like the bench).
@@ -172,9 +177,9 @@ helpers over `MeshOps`. Both the GH component (`CreaseMachine.DoFlowStep`) and t
 the same `FlowSession`, so the intricate flow logic cannot drift between them — verified by the
 CLI reproducing fixed bunny checksums bit-for-bit after the extraction. Collapse *cadence* is
 still the caller's choice (GH collapses once per `Iter`-step solve; the CLI collapses every
-step) — legitimate per-host policy, not shared math. The bench's `FlowAndWatch` and `repro/`
+step) — legitimate per-host policy, not shared math. The bench's `FlowAndWatch` and `archive/repro/`
 keep their own loop copies on purpose: diagnostic harnesses, not under a sync contract
-(`FlowAndWatch` omits the momFix restarts; `repro/` is a frozen racking experiment). The
+(`FlowAndWatch` omits the momFix restarts; `archive/repro/` is a frozen racking experiment). The
 in-process PieceSolver app holds a persistent `FlowSession` (`_session`); note its **Solve** develops
 via the IsometricLM patch-solver, a separate path from this shared `NesterovStep`.
 
@@ -235,7 +240,7 @@ dotnet build PieceSolver/PieceSolver.csproj -c Release && PieceSolver/bin/Releas
   `IsometricLM.cs`** directly — no subprocess, no IPC. This is why Plankton was retargeted to
   `netstandard2.0` (loads in both the net48 plugin and net8 here).
 - **3D via OpenTK + GLWpfControl** (`MeshView.cs`): MatCap shader, Z-up orbit camera, own per-frame depth
-  renderbuffer (GLWpfControl's framebuffer is colour-only). Overlays: ruling lines + B-spline seam wires.
+  renderbuffer (GLWpfControl's framebuffer is colour-only). Overlays: B-spline seam wires + proposed-crease wires + the seam-gap ribbon.
 - **MVVM** (`SimSettings.cs`): panel controls two-way bind to a view-model, not code-behind. 4-panel
   docked layout (fixed top/bottom bars, drag-resizable left/right panels, centre viewport).
 - **Command sink + journal** (`Journal.cs`): every action routes through one `Execute(StudioCommand,

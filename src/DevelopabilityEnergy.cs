@@ -47,18 +47,6 @@ namespace CreaseMachine
         public static bool AdaptiveDetMix = false;
         public static double AdaptiveDetMixPower = 2.0;
 
-        // EXPERIMENTAL (default OFF): harmonic-mean / det-over-trace developability energy
-        //   E = lambda_min * lambda_max / (lambda_min + lambda_max)
-        // This is the "mode 2" hinted at in TangentEigenpairs' comments. Unlike a linear DetMix
-        // blend it is a FIXED smooth function of the eigenvalues, so its gradient
-        //   dE/dl_min = l_max^2/(l_min+l_max)^2 ,  dE/dl_max = l_min^2/(l_min+l_max)^2
-        // is EXACT through the existing two-pass (x_min, x_max) machinery (no frozen-coefficient
-        // approximation). It -> lambda_min when l_min << l_max (creases like the paper energy) and
-        // -> lambda/2 with basis-invariant gradient at degeneracy (l_min ~ l_max), so it removes
-        // the arbitrary-eigenvector tangential "force" at symmetric vertices WITHOUT abandoning
-        // creasing. Overrides the DetMix blend when enabled. NOT YET FD-bench-verified.
-        public static bool HarmonicEnergy = false;
-
         // deCraze L1 smoothing band (radians). The deCraze penalty is |phi| on the UNSIGNED
         // dihedral, whose subgradient holds CONSTANT magnitude as phi -> 0 and reverses spatial
         // direction across the phi=0 cusp - a non-vanishing, direction-flipping force that makes
@@ -685,11 +673,10 @@ namespace CreaseMachine
                 // At detMix=1: w_min=l_max, w_max=l_min (pure mode-1 det energy).
                 double a = detMix; if (a < 0) a = 0; else if (a > 1) a = 1;
 
-                // In paper-faithful mode (a≈0, no harmonic blend), flag vertices where both
-                // tangent eigenvalues are nearly equal. The min-eigenvector direction is then
-                // numerically arbitrary; the caller can zero momentum there so it cannot
-                // accumulate drift in a random direction.
-                if (a < 0.01 && !HarmonicEnergy)
+                // In paper-faithful mode (a≈0), flag vertices where both tangent eigenvalues are
+                // nearly equal. The min-eigenvector direction is then numerically arbitrary; the
+                // caller can zero momentum there so it cannot accumulate drift in a random direction.
+                if (a < 0.01)
                 {
                     double tr_dv = lambda_max_v + lambda_min_v;
                     double sep_dv = tr_dv > 1e-300 ? (lambda_max_v - lambda_min_v) / tr_dv : 0.0;
@@ -707,19 +694,6 @@ namespace CreaseMachine
                 double eVal = (1.0 - a) * lambda_min_v + a * lambda_min_v * lambda_max_v;
                 double wMin = (1.0 - a) + a * lambda_max_v;
                 double wMax = a * lambda_min_v;
-
-                if (HarmonicEnergy)
-                {
-                    double tr = lambda_min_v + lambda_max_v;
-                    if (tr > 1e-300)
-                    {
-                        double inv = 1.0 / tr;
-                        eVal = lambda_min_v * lambda_max_v * inv;
-                        wMin = lambda_max_v * lambda_max_v * (inv * inv);
-                        wMax = lambda_min_v * lambda_min_v * (inv * inv);
-                    }
-                    else { eVal = 0.0; wMin = 0.0; wMax = 0.0; }
-                }
 
                 energyOut[vert] = cornerWeight * eVal;
 

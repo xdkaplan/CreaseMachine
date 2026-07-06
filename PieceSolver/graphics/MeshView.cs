@@ -16,24 +16,10 @@ namespace PieceSolver
         int _vao, _vboPos, _vboNrm, _vboFaceN, _ebo, _prog;
         int _uMvp, _uView, _uNormalMat, _uMatcap, _uHasMatcap, _uSharpness, _uFacetExp, _uEdge, _uEdgeColor, _uUseFaceN, _uTint;
         bool _useFaceN;       // last Upload supplied a per-face normal (@3) — n-gon/PQ mesh; faceting blends to it
-        int _uNoise, _uLicMode, _uNoiseFreq, _uLicStep, _uFieldMax, _uLicStrength, _uLicTaps, _uCurvMin, _uCurvMax;
         int _uNeutral, _uEnv, _uHasShade, _uUseMatcap, _uShine;   // Shine: neutral+environment default-shading blend
         int _tex;
         int _texNeutral, _texEnv;   // default shading pair (neutral light + environment), blended by Shine
         bool _hasNeutral, _hasEnv;
-        int _vboField;        // per-vertex direction field (attribute @2), for the surface LIC
-        int _noiseTex;        // solid (3D) blue-noise volume the LIC convolves along the field
-        int[] _vMap;          // original-vertex -> compacted-vertex index (set by Upload; -1 = unused)
-        int _usedCount;       // compacted vertex count (matches the @0/@1 buffers)
-        float _fieldMax = 1f; // magnitude normaliser for the field tint
-
-        // --- Surface-LIC controls (set per frame by the host) ---
-        public int LicMode = 0;            // 0 = off, 1 = ruling field, 2 = gradient field
-        public float NoiseFreq = 4f;       // model-space position -> noise texcoord scale (tiles across the mesh)
-        public float LicStep = 0.05f;      // march length per convolution tap, model units
-        public int   LicTaps = 30;         // convolution taps each side (streak length); live uniform uLicTaps
-        public float CurvMin = 0.05f, CurvMax = 0.2f; // ruling curvature remap window (smoothstep levels)
-        public float LicStrength = 0.7f;   // 0..1 depth of the grain modulation on the matcap
         bool _hasMatcap;
         int _indexCount;
         bool _ready;
@@ -72,48 +58,32 @@ namespace PieceSolver
         const string VERT = @"#version 330 core
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
-layout(location=2) in vec3 aField;    // per-vertex direction field (model space, length = strength)
 layout(location=3) in vec3 aFaceN;    // per-FACE normal (n-gon/PQ meshes) -> the facet-end normal
 uniform mat4 uMvp;
 uniform mat4 uView;
 uniform mat3 uNormalMat;
 out vec3 vN;
 out vec3 vViewPos;
-out vec3 vField;
-out vec3 vModelPos;
 out vec3 vFaceN;
 void main() {
     gl_Position = uMvp * vec4(aPos, 1.0);
     vN = uNormalMat * aNormal;            // smooth (averaged) normal -> view space
     vViewPos = (uView * vec4(aPos, 1.0)).xyz;   // view-space position, for the faceted normal
-    vField = aField;                      // interpolated across the triangle; re-normalized per fragment
-    vModelPos = aPos;                     // object-space position, for sampling the solid noise (LIC)
     vFaceN = uNormalMat * aFaceN;         // per-face normal -> view space (used when uUseFaceN==1)
 }";
 
         const string FRAG = @"#version 330 core
 in vec3 vN;
 in vec3 vViewPos;
-in vec3 vField;
-in vec3 vModelPos;
 in vec3 vFaceN;
 out vec4 FragColor;
 uniform sampler2D uMatcap;
-uniform sampler3D uNoise;     // solid blue-noise volume, GL_REPEAT-wrapped
 uniform int uHasMatcap;
 uniform float uSharpness;     // 0 = smooth (averaged normal), 1 = faceted (per-face normal)
 uniform int uUseFaceN;        // 1 = facet to the per-FACE normal attribute (n-gon/PQ); 0 = screen-space per-triangle
 uniform float uFacetExp;      // response curve: blend = pow(sharpness, exp). 1 = linear
 uniform int uEdge;            // 1 = edge/wireframe pass -> output solid uEdgeColor
 uniform vec3 uEdgeColor;
-uniform int uLicMode;         // 0 = off, 1/2 = on (the field is chosen host-side)
-uniform float uNoiseFreq;     // model position -> noise texcoord scale
-uniform float uLicStep;       // march length per tap, model units
-uniform float uFieldMax;      // curvature normaliser (kappa_max scale)
-uniform float uLicStrength;   // 0..1 depth of the grain modulation
-uniform int uLicTaps;         // LIC convolution taps each side (streak length); live -> no recompile
-uniform float uCurvMin;       // ruling curvature remap: kappa_max at/below this -> fully low (specks)
-uniform float uCurvMax;       // ruling curvature remap: kappa_max at/above this -> fully high (bold hairs)
 uniform sampler2D uNeutral;   // default shading: neutral lighting matcap
 uniform sampler2D uEnv;       // default shading: environment-map matcap
 uniform int uHasShade;        // the neutral+env pair is loaded
@@ -144,36 +114,6 @@ void main() {
         surf = mix(vec3(0.16, 0.17, 0.21), vec3(0.82, 0.80, 0.77), wrap);
     }
 
-    // Surface-LIC ruling overlay: convolve the solid noise along the per-fragment ruling direction
-    // (symmetric +/-d taps -> a line, not an arrow). Per-vertex CURVATURE (kappa_max = 1/radius-of-max-
-    // curvature, m) drives streak LENGTH and ALPHA - nothing on flat areas, short faint specks where
-    // barely curved, long bold wind-swept hairs where tightly curved. uLicTaps (Length) and uLicStrength
-    // (Alpha) set the high-curvature extremes; curvature scales them down. Developable-vs-not reads from
-    // the LIC coherence (combed vs swirly).
-    if (uLicMode != 0) {
-        float fmag = length(vField);
-        float m = clamp(fmag / max(uFieldMax, 1e-8), 0.0, 1.0);
-        float c = smoothstep(uCurvMin, uCurvMax, m);                    // remapped curvature (Curv min/max)
-        float fade = smoothstep(0.0, 0.03, m);                          // kill grain where the field vanishes (no pop)
-        float effLen = mix(2.0, float(uLicTaps) + 1.0, c);              // kernel half-width -> streak LENGTH
-        float alpha  = uLicStrength * c * fade;                         // grain depth -> streak ALPHA (0 at/below Curv min)
-        float grain = 1.0;
-        if (alpha > 0.0) {
-            vec3 d = vField / max(fmag, 1e-6);
-            float acc = 0.0, wsum = 0.0;
-            for (int i = -uLicTaps; i <= uLicTaps; i++) {
-                float t = float(i);
-                float wgt = max(0.0, 1.0 - abs(t) / effLen);            // window tapers at effLen (per-fragment length)
-                vec3 sp = (vModelPos + d * (t * uLicStep)) * uNoiseFreq;
-                acc += wgt * textureLod(uNoise, sp, 0.0).r;   // explicit LOD: implicit derivs undefined in this branch
-                wsum += wgt;
-            }
-            float gg = acc / max(wsum, 1e-5);
-            gg = clamp((gg - 0.5) * 2.2 + 0.5, 0.0, 1.0);                // contrast the streaks
-            grain = mix(1.0 - alpha, 1.0, gg);
-        }
-        surf *= grain;                                                  // curvature-modulated ruling hairs
-    }
     FragColor = vec4(surf * uTint, 1.0);
 }";
 
@@ -192,15 +132,6 @@ void main() {
             _uEdge = GL.GetUniformLocation(_prog, "uEdge");
             _uEdgeColor = GL.GetUniformLocation(_prog, "uEdgeColor");
             _uTint = GL.GetUniformLocation(_prog, "uTint");
-            _uNoise = GL.GetUniformLocation(_prog, "uNoise");
-            _uLicMode = GL.GetUniformLocation(_prog, "uLicMode");
-            _uNoiseFreq = GL.GetUniformLocation(_prog, "uNoiseFreq");
-            _uLicStep = GL.GetUniformLocation(_prog, "uLicStep");
-            _uFieldMax = GL.GetUniformLocation(_prog, "uFieldMax");
-            _uLicStrength = GL.GetUniformLocation(_prog, "uLicStrength");
-            _uLicTaps = GL.GetUniformLocation(_prog, "uLicTaps");
-            _uCurvMin = GL.GetUniformLocation(_prog, "uCurvMin");
-            _uCurvMax = GL.GetUniformLocation(_prog, "uCurvMax");
             _uNeutral = GL.GetUniformLocation(_prog, "uNeutral");
             _uEnv = GL.GetUniformLocation(_prog, "uEnv");
             _uHasShade = GL.GetUniformLocation(_prog, "uHasShade");
@@ -488,7 +419,7 @@ void main() {
                     for (int k = 1; k + 1 < n; k++) { il.Add((uint)baseV); il.Add((uint)(baseV + k)); il.Add((uint)(baseV + k + 1)); }
                 }
                 posF = pl.ToArray(); nrmF = nl.ToArray(); faceF = fl.ToArray(); indices = il.ToArray();
-                _vMap = null; _usedCount = posF.Length / 3; _useFaceN = true;   // split verts -> LIC field N/A (SetField no-ops)
+                _useFaceN = true;
             }
             else
             {
@@ -511,7 +442,7 @@ void main() {
                 }
                 indices = new uint[tris.Count * 3];
                 for (int t = 0; t < tris.Count; t++) { indices[t * 3] = (uint)tris[t].a; indices[t * 3 + 1] = (uint)tris[t].b; indices[t * 3 + 2] = (uint)tris[t].c; }
-                faceF = null; _vMap = map; _usedCount = used; _useFaceN = false;
+                faceF = null; _useFaceN = false;
             }
             _indexCount = indices.Length;
 
@@ -535,55 +466,11 @@ void main() {
             else GL.DisableVertexAttribArray(3);
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
             GL.BufferData(BufferTarget.ElementArrayBuffer, indices.Length * sizeof(uint), indices, BufferUsageHint.DynamicDraw);
-            // The field VBO (@2) is sized to the PREVIOUS vertex count; disable it until SetField
-            // re-uploads for the new mesh, so a stale buffer can't be read out of range. A disabled
-            // attribute reads constant 0 -> the LIC sees a zero field -> no grain (just the matcap).
-            GL.DisableVertexAttribArray(2);
             GL.BindVertexArray(0);
             _ready = _indexCount > 0;
         }
 
-        // Upload the per-vertex direction field for the surface LIC. dir3 is indexed by ORIGINAL vertex
-        // (length nV*3); it is remapped to the compacted vertex order Upload produced. fieldMax is the
-        // magnitude used to normalise the tint. Call after Upload (and after each mesh change).
-        public void SetField(float[] dir3, float fieldMax)
-        {
-            if (_vMap == null || _vao == 0 || dir3 == null) return;
-            var fF = new float[_usedCount * 3];
-            for (int v = 0; v < _vMap.Length; v++)
-            {
-                int u = _vMap[v]; if (u < 0) continue;
-                fF[u * 3] = dir3[v * 3]; fF[u * 3 + 1] = dir3[v * 3 + 1]; fF[u * 3 + 2] = dir3[v * 3 + 2];
-            }
-            if (_vboField == 0) _vboField = GL.GenBuffer();
-            GL.BindVertexArray(_vao);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, _vboField);
-            GL.BufferData(BufferTarget.ArrayBuffer, fF.Length * sizeof(float), fF, BufferUsageHint.DynamicDraw);
-            GL.VertexAttribPointer(2, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
-            GL.EnableVertexAttribArray(2);
-            GL.BindVertexArray(0);
-            _fieldMax = fieldMax;
-        }
-
-        // Upload the solid (3D) blue-noise volume the LIC convolves the field along. n^3 single-channel
-        // bytes; GL_REPEAT-wrapped so it tiles seamlessly across the mesh.
-        public void SetNoiseVolume(byte[] data, int n)
-        {
-            EnsureProgram();
-            if (_noiseTex == 0) _noiseTex = GL.GenTexture();
-            GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-            GL.BindTexture(TextureTarget.Texture3D, _noiseTex);
-            GL.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.R8, n, n, n, 0,
-                PixelFormat.Red, PixelType.UnsignedByte, data);
-            GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-            GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-            GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
-            GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
-            GL.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapR, (int)TextureWrapMode.Repeat);
-            GL.BindTexture(TextureTarget.Texture3D, 0);
-        }
-
-        // Upload the fitted seam curve (GL_LINES position pairs), same flat-coloured path as rulings.
+        // Upload the fitted seam curve (GL_LINES position pairs), same flat-coloured path as the overlays.
         public void SetSeams(float[] posF)
         {
             _seamCount = posF.Length / 3; if (_seamCount == 0) return;
@@ -682,20 +569,6 @@ void main() {
             GL.Uniform1(_uHasShade, (_hasNeutral && _hasEnv) ? 1 : 0);
             GL.ActiveTexture(TextureUnit.Texture2); GL.BindTexture(TextureTarget.Texture2D, _texNeutral); GL.Uniform1(_uNeutral, 2);
             GL.ActiveTexture(TextureUnit.Texture3); GL.BindTexture(TextureTarget.Texture2D, _texEnv); GL.Uniform1(_uEnv, 3);
-            // Surface-LIC uniforms. The noise sampler is pinned to unit 1 (never unit 0, so it can't
-            // collide with the sampler2D matcap on a strict driver). LicMode is forced 0 unless a noise
-            // volume exists, so an un-fed view just draws the matcap.
-            GL.Uniform1(_uLicMode, _noiseTex != 0 ? LicMode : 0);
-            GL.Uniform1(_uNoiseFreq, NoiseFreq);
-            GL.Uniform1(_uLicStep, LicStep);
-            GL.Uniform1(_uFieldMax, _fieldMax);
-            GL.Uniform1(_uLicStrength, LicStrength);
-            GL.Uniform1(_uLicTaps, LicTaps);
-            GL.Uniform1(_uCurvMin, CurvMin);
-            GL.Uniform1(_uCurvMax, CurvMax);
-            GL.Uniform1(_uNoise, 1);
-            GL.ActiveTexture(TextureUnit.Texture1);
-            GL.BindTexture(TextureTarget.Texture3D, _noiseTex);
             // Filled pass: when ShowPieces is on (host sets it after Propose), the piece-tinted view REPLACES
             // the matcap fill; otherwise the matcap/Shine mesh draws. Either way the line overlays below draw
             // on top at true depth.
@@ -764,7 +637,6 @@ void main() {
                 GL.BindVertexArray(_ribbonVao);
                 GL.Uniform1(_uEdge, 0);        // shade through the matcap/Shine path (the pieces' material look)
                 GL.Uniform1(_uUseFaceN, 0);    // use the supplied per-vertex face normal
-                GL.Uniform1(_uLicMode, 0);     // no ruling grain on the ribbon
                 GL.Uniform3(_uTint, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);   // tint the shaded surface Red 2
                 GL.DrawArrays(PrimitiveType.Triangles, 0, _ribbonCount);
                 GL.Uniform3(_uTint, 1f, 1f, 1f);
@@ -807,8 +679,6 @@ void main() {
         public void Dispose()
         {
             if (_vao != 0) { GL.DeleteVertexArray(_vao); GL.DeleteBuffer(_vboPos); GL.DeleteBuffer(_vboNrm); GL.DeleteBuffer(_ebo); }
-            if (_vboField != 0) GL.DeleteBuffer(_vboField);
-            if (_noiseTex != 0) GL.DeleteTexture(_noiseTex);
             if (_seamVao != 0) { GL.DeleteVertexArray(_seamVao); GL.DeleteBuffer(_seamVbo); }
             if (_seamCtrlVao != 0) { GL.DeleteVertexArray(_seamCtrlVao); GL.DeleteBuffer(_seamCtrlVbo); }
             if (_creaseVao != 0) { GL.DeleteVertexArray(_creaseVao); GL.DeleteBuffer(_creaseVbo); }

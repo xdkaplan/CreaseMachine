@@ -8,11 +8,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Plankton">
-      <HintPath>..\lib\Plankton.dll</HintPath>
+      <HintPath>..\..\lib\Plankton.dll</HintPath>
     </Reference>
-    <Compile Include="..\src\Vec3.cs" />
-    <Compile Include="..\src\DevelopabilityEnergy.cs" />
-    <Compile Include="..\src\MeshOps.cs" />
+    <Compile Include="..\..\src\Vec3.cs" />
+    <Compile Include="..\..\src\DevelopabilityEnergy.cs" />
+    <Compile Include="..\..\src\MeshOps.cs" />
     <Compile Include="Repro.cs" />
   </ItemGroup>
 </Project>
