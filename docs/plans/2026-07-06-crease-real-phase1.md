@@ -2,34 +2,34 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Promote `Crease` from a derived Transient (`Pattern.CreaseMap`/`CreaseLines`, grown wholesale from `PieceMap`) to an **authored Real** with stable identity keyed by its `{A,B}` piece pair, held in a **Doc-owned registry** and reconciled after every partition change — **behavior-preserving at the render level**, with **no deform state** (`Closed`/`Weight` are Phase 2).
+**Goal:** Promote `Crease` from a derived Transient (`Pattern.CreaseMap`/`CreaseLines`, grown wholesale from `PieceMap`) to an **authored Real** with stable identity keyed by its `{A,B}` piece pair, held in the Doc's own `Doc.Creases` collection and **reconciled by a Doc mutation the tx triggers** — behavior-preserving at the render level, with **no deform state** (`Closed`/`Weight` are Phase 2).
 
-**Architecture:** A `Crease : Real` owns its `CreaseId {A,B}` + edge set + a `Lines` render Transient. A mesh-free `CreaseRegistry` holds the Creases keyed by `CreaseId` and **reconciles** against a target adjacency (mint new pairs, update surviving pairs' edges in place, destroy absent pairs). **The `Doc` owns the registry** (`Doc.Creases`), constructed with a vertex-position lookup over the current `Pattern`. `Pattern` supplies `ExtractCreaseAdjacency()` (mesh + `PieceMap` → `{A,B}→edges`) and `VertexPos(v)`. The Doc reconciles at its post-mutation chokepoints (a `RaiseChanged()` helper wrapping the four `Changed?.Invoke()` sites) and on the non-tx `Seed`; `Rebind` clears the registry. The render re-sources from `Doc.Creases` (behavior-preserving); `Pattern.CreaseMap` survives only as the propose flood-seed bootstrap; `Pattern.CreaseLines` retires.
+**Architecture:** A `Crease : Real` (in the new `PieceSolver/Reals/` folder) owns its `CreaseId {A,B}` + edge set + a `Lines` render Transient. The **Doc owns the collection** — `Doc.Creases` (an `IReadOnlyDictionary<CreaseId, Crease>` over a private dict) — and a **`Doc.ReconcileCreases()` mutation** diffs it against the current partition (mint new pairs, update surviving pairs' edges in place = identity, destroy absent). This reconcile is **the Doc's response to a tx**, not a Crease-specific mechanism: it is invoked from the Doc's mutation-completion fan-out (`RaiseChanged()`, wrapping the four `Changed?.Invoke()` sites) and from the non-tx `Seed`; `Rebind` clears it. When more derived Reals arrive (Splines/Joins), they reconcile the same way. `Pattern` supplies the mesh-side inputs `ExtractCreaseAdjacency()` and `VertexPos(v)`. The render re-sources from `Doc.Creases`; `Pattern.CreaseMap` survives only as the propose flood-seed bootstrap; `Pattern.CreaseLines` retires.
 
-**Tech Stack:** C# / .NET 8 (PieceSolver WPF app) + .NET 4.8 (GradCheck bench); Plankton mesh; the in-house Real/Transient node model. Tests: `test/NodeModelTests` (net8, expand its compile set) and `test/GradCheck` (net48, has Plankton + `MeshOps` + `BuildBumpyGrid`).
+**Tech Stack:** C# / .NET 8 (PieceSolver WPF app) + .NET 4.8 (GradCheck bench); Plankton mesh; the in-house Real/Transient node model. Tests: `test/NodeModelTests` (net8, expand its compile set) and `test/GradCheck` (net48).
 
 ## Global Constraints
 
-- **Doc-orchestration touch is APPROVED (user, this session).** This plan modifies `Doc` (adds `Doc.Creases` + a `RaiseChanged()` reconcile wrapper around the four `Changed?.Invoke()` sites + a `Rebind` clear + a ctor) and adds a reconcile call in `Pattern.Apply`/`Invert`'s **Doc-side** path only — **no delta-shape change, no change to `Run`/`OpenTx`/`CloseTx`/`Undo`/`Redo` semantics** (only the `Changed` fire is wrapped). `ITxAble` for Creases is **deferred to Phase 2** (Phase 1 creases are derived, not tx-authored).
-- **Naming (user's call):** `Crease`, `CreaseId`, `CreaseRegistry`, `Doc.Creases`, `Crease.Edges`, `Doc.ReconcileCreases`, `Pattern.ExtractCreaseAdjacency`, `Pattern.VertexPos` — proposed by `CREASE-REAL.md` / this plan, accepted on sign-off; coin nothing else.
-- **Phase 1 = NO `Closed`/`Weight`, NO `creaseVisual` per-crease colouring, NO reset-on-modify.** The reconcile is **stateless** (a pure function of `PieceMap`); it runs on apply AND invert (undo just re-derives). The per-crease coloured render (`creaseVisual`) is Phase 2.
-- **Identity = the `{A,B}` piece pair, canonical `A = min(a,b)`.** A `Crease` is always an **interior** piece-pair edge (skip outer-hull edges — `ForEachInteriorEdge` gives interior edges only).
-- **Behavior-preserving render:** creases must look pixel-identical to today after Phase 1.
-- **Crease edge definition (unchanged):** interior edge (paired halfedges, both faces valid) where `PieceMap[f1] != PieceMap[f2]`. Edge key = `Pattern.EdgeKey(a,b)` = `((long)min<<32)|(uint)max`.
-- Every task ends **build-green + committed**; touched test projects must pass.
+- **Doc-orchestration touch is APPROVED (user, this session).** The reconcile is a **Doc mutation the tx calls** — this plan wraps the Doc's four `Changed?.Invoke()` sites in a `RaiseChanged()` (reconcile-then-notify), adds `Doc.Creases` + `Doc.ReconcileCreases()` + a `Doc()` ctor + a `Rebind` clear. **No delta-shape change; no change to `Run`/`OpenTx`/`CloseTx`/`Undo`/`Redo` semantics** (only the `Changed` fire is wrapped). `ITxAble` for Creases is **deferred to Phase 2**.
+- **Naming (user's call, this session):** the collection is **`Doc.Creases`** — **there is no `CreaseRegistry` class.** Concrete Real types (`Crease`, `CreaseId`) live in **`PieceSolver/Reals/`**. Other names (`Doc.ReconcileCreases`, `Pattern.ExtractCreaseAdjacency`, `Pattern.VertexPos`, `Crease.Edges`) are accepted on sign-off; coin nothing else.
+- **Phase 1 = NO `Closed`/`Weight`, NO `creaseVisual` per-crease colouring, NO reset-on-modify.** The reconcile is **stateless** (a pure function of `PieceMap`); it runs on apply AND invert. The coloured per-crease render is Phase 2.
+- **Identity = the `{A,B}` piece pair, canonical `A = min(a,b)`.** A `Crease` is always an **interior** piece-pair edge (`ForEachInteriorEdge` gives interior edges only).
+- **Behavior-preserving render:** creases look pixel-identical to today.
+- **Crease edge definition (unchanged):** interior edge where `PieceMap[f1] != PieceMap[f2]`. Edge key = `Pattern.EdgeKey(a,b)`.
+- Every task ends **build-green + committed**; touched test projects pass.
 
 ---
 
-### Task 1: `CreaseId` — the `{A,B}` identity handle
+### Task 1: `CreaseId` — the `{A,B}` identity handle (in `Reals/`)
 
 **Files:**
-- Create: `PieceSolver/CreaseId.cs`
+- Create: `PieceSolver/Reals/CreaseId.cs`
 - Modify: `test/NodeModelTests/NodeModelTests.csproj`, `test/NodeModelTests/Program.cs`
 
 **Interfaces:**
-- Produces: `readonly struct CreaseId : IEquatable<CreaseId>` with `int A, B` (canonical `A <= B`), `CreaseId(int,int)` canonicalizing ctor, `long Key`, `Equals`/`GetHashCode`/`==`/`!=`, `static string Name(int count)`.
+- Produces: `readonly struct CreaseId : IEquatable<CreaseId>` — `int A, B` (canonical `A <= B`), `CreaseId(int,int)`, `long Key`, equality, `static string Name(int)`.
 
-- [ ] **Step 1: Write the failing test** — append to `test/NodeModelTests/Program.cs` (add the call in `Main` before `Console.WriteLine("ALL PASS")`):
+- [ ] **Step 1: Write the failing test** — append to `test/NodeModelTests/Program.cs` (call in `Main` before `Console.WriteLine("ALL PASS")`):
 
 ```csharp
 // in Main():
@@ -37,8 +37,7 @@ CreaseIdCanonicalAndEquates();
 
 static void CreaseIdCanonicalAndEquates()
 {
-    var x = new CreaseId(5, 2);
-    var y = new CreaseId(2, 5);
+    var x = new CreaseId(5, 2); var y = new CreaseId(2, 5);
     Assert(x.A == 2 && x.B == 5, "CreaseId canonicalizes A=min,B=max");
     Assert(x.Equals(y) && x == y, "order-independent equality");
     Assert(x.GetHashCode() == y.GetHashCode(), "order-independent hash");
@@ -47,15 +46,11 @@ static void CreaseIdCanonicalAndEquates()
 }
 ```
 
-- [ ] **Step 2: Add `CreaseId.cs` to the test compile set** — in `NodeModelTests.csproj` `<ItemGroup>`:
+- [ ] **Step 2: Add to the compile set** — in `NodeModelTests.csproj`: `<Compile Include="..\..\PieceSolver\Reals\CreaseId.cs" />`
 
-```xml
-    <Compile Include="..\..\PieceSolver\CreaseId.cs" />
-```
+- [ ] **Step 3: Run to verify it fails** — `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release`. Expected: build FAIL, `CreaseId` undefined.
 
-- [ ] **Step 3: Run to verify it fails** — Run: `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release`. Expected: build FAIL, `CreaseId` undefined.
-
-- [ ] **Step 4: Write `PieceSolver/CreaseId.cs`**
+- [ ] **Step 4: Write `PieceSolver/Reals/CreaseId.cs`**
 
 ```csharp
 using System;
@@ -82,26 +77,26 @@ namespace PieceSolver
 }
 ```
 
-- [ ] **Step 5: Run to verify it passes** — Run the same command. Expected: `ALL PASS`.
+- [ ] **Step 5: Run to verify it passes** — Expected: `ALL PASS`.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add PieceSolver/CreaseId.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
-git commit -m "feat(crease): CreaseId {A,B} identity handle (canonical A=min) + test"
+git add PieceSolver/Reals/CreaseId.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
+git commit -m "feat(crease): CreaseId {A,B} handle in Reals/ (canonical A=min) + test"
 ```
 
 ---
 
-### Task 2: `Crease : Real` — identity + edge set + lines Transient
+### Task 2: `Crease : Real` — identity + edge set + lines Transient (in `Reals/`)
 
 **Files:**
-- Create: `PieceSolver/Crease.cs`
+- Create: `PieceSolver/Reals/Crease.cs`
 - Modify: `test/NodeModelTests/NodeModelTests.csproj`, `test/NodeModelTests/Program.cs`
 
 **Interfaces:**
 - Consumes: `CreaseId` (Task 1); `Real`, `Transient<T>`, `RenderData`, `RenderKind`.
-- Produces: `sealed class Crease : Real` with `CreaseId Id`, `HashSet<long> Edges` (get), `Transient<RenderData> Lines`, ctor `Crease(CreaseId, Func<int,(float x,float y,float z)> vertexPos)`, `override string Name`, `override Transient<RenderData> Geometry => Lines`, `void SetEdges(HashSet<long>)` (replace + rot Lines). `Lines` GROWS from `Edges` + the injected `vertexPos` (unit-testable without a mesh).
+- Produces: `sealed class Crease : Real` — `CreaseId Id`, `HashSet<long> Edges` (get), `Transient<RenderData> Lines`, ctor `Crease(CreaseId, Func<int,(float,float,float)> vertexPos)`, `override string Name`, `override Transient<RenderData> Geometry => Lines`, `void SetEdges(HashSet<long>)`. `Lines` GROWS from `Edges` + `vertexPos` (mesh-free testable).
 
 - [ ] **Step 1: Write the failing test** — append to `Program.cs`:
 
@@ -111,11 +106,10 @@ CreaseLinesGrowFromEdges();
 
 static void CreaseLinesGrowFromEdges()
 {
-    (float, float, float) Pos(int i) => (i, 0f, 0f);      // vertex i at (i,0,0)
+    (float, float, float) Pos(int i) => (i, 0f, 0f);
     var c = new Crease(new CreaseId(0, 1), Pos);
-    long key = ((long)2 << 32) | (uint)3;                  // edge (2,3)
-    c.SetEdges(new System.Collections.Generic.HashSet<long> { key });
-    var rd = c.Lines.Value;                                // GROWN
+    c.SetEdges(new System.Collections.Generic.HashSet<long> { ((long)2 << 32) | (uint)3 });
+    var rd = c.Lines.Value;
     Assert(rd.Segments.Length == 6, "one edge -> 2 endpoints * 3 floats");
     Assert(rd.Segments[0] == 2f && rd.Segments[3] == 3f, "endpoints at x=2 and x=3");
     c.SetEdges(new System.Collections.Generic.HashSet<long>());
@@ -123,11 +117,11 @@ static void CreaseLinesGrowFromEdges()
 }
 ```
 
-- [ ] **Step 2: Add to the compile set** — in `NodeModelTests.csproj`: `<Compile Include="..\..\PieceSolver\Crease.cs" />`
+- [ ] **Step 2: Add to the compile set** — `<Compile Include="..\..\PieceSolver\Reals\Crease.cs" />`
 
 - [ ] **Step 3: Run to verify it fails** — Expected: build FAIL, `Crease` undefined.
 
-- [ ] **Step 4: Write `PieceSolver/Crease.cs`**
+- [ ] **Step 4: Write `PieceSolver/Reals/Crease.cs`**
 
 ```csharp
 using System;
@@ -150,7 +144,7 @@ namespace PieceSolver
         {
             Id = id; _pos = vertexPos;
             Lines = new Transient<RenderData>(GrowLines);
-            AddDownstream(Lines);   // an edge-set change (Invalidate) rots Lines
+            AddDownstream(Lines);
         }
 
         public override string Name => "Crease " + Id;
@@ -179,112 +173,13 @@ namespace PieceSolver
 - [ ] **Step 6: Commit**
 
 ```bash
-git add PieceSolver/Crease.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
-git commit -m "feat(crease): Crease Real (Id + Edges + grown Lines) + test"
+git add PieceSolver/Reals/Crease.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
+git commit -m "feat(crease): Crease Real in Reals/ (Id + Edges + grown Lines) + test"
 ```
 
 ---
 
-### Task 3: `CreaseRegistry` — the identity-preserving reconcile (the risky core)
-
-**Files:**
-- Create: `PieceSolver/CreaseRegistry.cs`
-- Modify: `test/NodeModelTests/NodeModelTests.csproj`, `test/NodeModelTests/Program.cs`
-
-**Interfaces:**
-- Consumes: `CreaseId`, `Crease` (Tasks 1–2).
-- Produces: `sealed class CreaseRegistry` — ctor `CreaseRegistry(Func<int,(float,float,float)> vertexPos)`; `IReadOnlyDictionary<CreaseId, Crease> Items`; `IEnumerable<Crease> All`; `int Count`; `int EdgeCount` (union edge total, for the render count); `void Reconcile(Dictionary<CreaseId, HashSet<long>> adjacency)` (mint absent, `SetEdges` on surviving = same object, destroy gone); `void Clear()`. Mesh-free (adjacency + positions fed in) → unit-testable without Plankton.
-
-- [ ] **Step 1: Write the failing test** — append to `Program.cs`:
-
-```csharp
-// in Main():
-ReconcilePreservesIdentity();
-
-static void ReconcilePreservesIdentity()
-{
-    (float, float, float) Pos(int i) => (i, 0f, 0f);
-    var reg = new CreaseRegistry(Pos);
-    long E(int a, int b) => ((long)System.Math.Min(a, b) << 32) | (uint)System.Math.Max(a, b);
-    var A = new System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>>
-    {
-        [new CreaseId(0, 1)] = new System.Collections.Generic.HashSet<long> { E(4, 5) },
-        [new CreaseId(1, 2)] = new System.Collections.Generic.HashSet<long> { E(6, 7) },
-    };
-    reg.Reconcile(A);
-    Assert(reg.Count == 2 && reg.EdgeCount == 2, "minted 2 creases, 2 edges total");
-    var c01 = reg.Items[new CreaseId(0, 1)];
-
-    var B = new System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>>
-    {
-        [new CreaseId(0, 1)] = new System.Collections.Generic.HashSet<long> { E(4, 5), E(5, 8) },
-        [new CreaseId(0, 2)] = new System.Collections.Generic.HashSet<long> { E(9, 10) },
-    };
-    reg.Reconcile(B);
-    Assert(reg.Count == 2, "{1,2} destroyed, {0,2} minted -> still 2");
-    Assert(ReferenceEquals(reg.Items[new CreaseId(0, 1)], c01), "surviving pair keeps its SAME Crease object");
-    Assert(reg.Items[new CreaseId(0, 1)].Edges.Count == 2, "surviving pair's edge set updated in place");
-    Assert(!reg.Items.ContainsKey(new CreaseId(1, 2)), "gone pair destroyed");
-}
-```
-
-- [ ] **Step 2: Add to the compile set** — `<Compile Include="..\..\PieceSolver\CreaseRegistry.cs" />`
-
-- [ ] **Step 3: Run to verify it fails** — Expected: build FAIL, `CreaseRegistry` undefined.
-
-- [ ] **Step 4: Write `PieceSolver/CreaseRegistry.cs`**
-
-```csharp
-using System;
-using System.Collections.Generic;
-
-namespace PieceSolver
-{
-    // The Crease Reals keyed by CreaseId {A,B}. Reconcile() diffs the registry against a target adjacency
-    // (computed by Pattern from mesh + PieceMap): a pair present in both keeps its SAME Crease object (edges
-    // updated in place = identity preserved); a new pair mints a Crease; a gone pair is destroyed. Mesh-free —
-    // the owner (Doc) supplies the adjacency + a vertex-position lookup for new Creases' Lines. See CREASE-REAL.md.
-    sealed class CreaseRegistry
-    {
-        readonly Dictionary<CreaseId, Crease> _items = new Dictionary<CreaseId, Crease>();
-        readonly Func<int, (float, float, float)> _pos;
-
-        public CreaseRegistry(Func<int, (float, float, float)> vertexPos) { _pos = vertexPos; }
-
-        public IReadOnlyDictionary<CreaseId, Crease> Items => _items;
-        public IEnumerable<Crease> All => _items.Values;
-        public int Count => _items.Count;
-        public int EdgeCount { get { int n = 0; foreach (var c in _items.Values) n += c.Edges.Count; return n; } }
-        public void Clear() => _items.Clear();
-
-        public void Reconcile(Dictionary<CreaseId, HashSet<long>> adjacency)
-        {
-            List<CreaseId> gone = null;
-            foreach (var id in _items.Keys) if (!adjacency.ContainsKey(id)) (gone ??= new List<CreaseId>()).Add(id);
-            if (gone != null) foreach (var id in gone) _items.Remove(id);
-
-            foreach (var kv in adjacency)
-            {
-                if (!_items.TryGetValue(kv.Key, out var c)) { c = new Crease(kv.Key, _pos); _items[kv.Key] = c; }
-                c.SetEdges(kv.Value);
-            }
-        }
-    }
-}
-```
-
-- [ ] **Step 5: Run to verify it passes** — Expected: `ALL PASS`.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add PieceSolver/CreaseRegistry.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
-git commit -m "feat(crease): CreaseRegistry reconcile — identity-preserving mint/update/destroy + test"
-```
-
----
-
-### Task 4: `Pattern` — the mesh side (`ExtractCreaseAdjacency` + `VertexPos`)
+### Task 3: `Pattern` — the mesh side (`ExtractCreaseAdjacency` + `VertexPos`)
 
 **Files:**
 - Modify: `PieceSolver/Pattern.cs`
@@ -292,9 +187,9 @@ git commit -m "feat(crease): CreaseRegistry reconcile — identity-preserving mi
 
 **Interfaces:**
 - Consumes: `CreaseId` (Task 1); `Pattern._mesh`, `PieceMap`, `EdgeKey`, `MeshOps.ForEachInteriorEdge`.
-- Produces on `Pattern`: `Dictionary<CreaseId, HashSet<long>> ExtractCreaseAdjacency()` (interior cross-piece edges grouped by canonical pair) and `(float,float,float) VertexPos(int v)` (public position lookup over `_mesh`; safe on out-of-range → `(0,0,0)`). **No registry on Pattern** — the Doc owns it (Task 5).
+- Produces on `Pattern`: `Dictionary<CreaseId, HashSet<long>> ExtractCreaseAdjacency()`; `(float,float,float) VertexPos(int v)`.
 
-- [ ] **Step 1: Write the failing test** — the extract's edge *union* must equal the existing `DeriveCreases`. Add to `test/GradCheck/Program.cs` (mirror `ObjRoundtripTest`; add the call near `UnweldTest();`):
+- [ ] **Step 1: Write the failing test** — extract's edge union == `DeriveCreases`. Add to `test/GradCheck/Program.cs` (near `UnweldTest();`):
 
 ```csharp
 // with the other test calls:
@@ -310,13 +205,11 @@ static void CreaseAdjacencyMatchesDeriveTest()
     double mid = 0.5 * (minx + maxx);
     var pieceMap = new int[nF];
     for (int f = 0; f < nF; f++) { int[] fv = P.Faces.GetFaceVertices(f); double cx = 0; foreach (int v in fv) cx += P.Vertices[v].X; cx /= fv.Length; pieceMap[f] = cx < mid ? 0 : 1; }
-
     var pat = new Pattern(P, null); pat.PieceMap = pieceMap;
-    var derived = pat.CreaseMap.Value;                 // old wholesale derive
+    var derived = pat.CreaseMap.Value;
     var adj = pat.ExtractCreaseAdjacency();
     int unionCount = 0; foreach (var kv in adj) unionCount += kv.Value.Count;
-    bool countOk = unionCount == derived.Count;
-    bool coverOk = true;
+    bool countOk = unionCount == derived.Count, coverOk = true;
     foreach (long e in derived) { int hits = 0; foreach (var kv in adj) if (kv.Value.Contains(e)) hits++; if (hits != 1) { coverOk = false; break; } }
     bool pairOk = adj.Count == 1 && adj.ContainsKey(new CreaseId(0, 1));
     Console.WriteLine("  derived=" + derived.Count + " union=" + unionCount + " (" + countOk + ")  pairs=" + adj.Count + " (" + pairOk + ")  cover=" + coverOk);
@@ -324,28 +217,26 @@ static void CreaseAdjacencyMatchesDeriveTest()
 }
 ```
 
-- [ ] **Step 2: Add the crease sources to the bench compile set** — in `test/GradCheck/GradCheck.csproj` (after the existing `MeshOps.cs` line):
+- [ ] **Step 2: Add crease sources to the bench compile set** — in `test/GradCheck/GradCheck.csproj` (after `MeshOps.cs`):
 
 ```xml
     <Compile Include="..\PieceSolver\Transient.cs" />
     <Compile Include="..\PieceSolver\Real.cs" />
     <Compile Include="..\PieceSolver\RenderData.cs" />
     <Compile Include="..\PieceSolver\PieceId.cs" />
-    <Compile Include="..\PieceSolver\CreaseId.cs" />
-    <Compile Include="..\PieceSolver\Crease.cs" />
-    <Compile Include="..\PieceSolver\CreaseRegistry.cs" />
+    <Compile Include="..\PieceSolver\Reals\CreaseId.cs" />
+    <Compile Include="..\PieceSolver\Reals\Crease.cs" />
     <Compile Include="..\PieceSolver\Tx.cs" />
     <Compile Include="..\PieceSolver\Pattern.cs" />
 ```
 
-> **Implementer note:** compiling `Pattern.cs` into net48 will name further Plankton/BCL-only deps (e.g. `SolvedPiece.cs`, `UnionFind`). Add each `<Compile Include>` the compiler names until green. Do **not** add WPF/GL files (`MeshView`, `MainWindow`, `View`, `Piecer`, `Doc` needs none of them either but is NOT needed for Task 4). If `Pattern` references a GL/WPF type, keep `ExtractCreaseAdjacency`/`VertexPos` dependency-light (mesh + PieceMap only) — they must be.
+> **Implementer note:** compiling `Pattern.cs` into net48 will name further Plankton/BCL-only deps (`SolvedPiece.cs`, `UnionFind`, …). Add each `<Compile Include>` the compiler names until green. Do **not** add WPF/GL files; keep `ExtractCreaseAdjacency`/`VertexPos` mesh + PieceMap only.
 
-- [ ] **Step 3: Run to verify it fails** — Run: `dotnet build test/GradCheck/GradCheck.csproj -c Release` then `test/bin/Release/net48/GradCheck.exe`. Expected: build FAIL, `ExtractCreaseAdjacency` undefined.
+- [ ] **Step 3: Run to verify it fails** — `dotnet build test/GradCheck/GradCheck.csproj -c Release` then run the exe. Expected: build FAIL, `ExtractCreaseAdjacency` undefined.
 
-- [ ] **Step 4: Implement in `PieceSolver/Pattern.cs`** (near `DeriveCreases`):
+- [ ] **Step 4: Implement in `Pattern.cs`** (near `DeriveCreases`):
 
 ```csharp
-// interior edges grouped by canonical {A,B} pair -> edge-key set. Same edge definition as DeriveCreases.
 public System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>> ExtractCreaseAdjacency()
 {
     var adj = new System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generic.HashSet<long>>();
@@ -362,7 +253,6 @@ public System.Collections.Generic.Dictionary<CreaseId, System.Collections.Generi
     return adj;
 }
 
-// Position of a mesh vertex (for the Doc-owned CreaseRegistry's per-crease Lines). Safe on out-of-range.
 public (float, float, float) VertexPos(int v)
 {
     if (_mesh == null || v < 0 || v >= _mesh.Vertices.Count) return (0f, 0f, 0f);
@@ -370,7 +260,7 @@ public (float, float, float) VertexPos(int v)
 }
 ```
 
-- [ ] **Step 5: Run to verify it passes** — the `crease-as-real` line prints `RESULT: PASS`; all other checks still PASS.
+- [ ] **Step 5: Run to verify it passes** — the `crease-as-real` line prints `RESULT: PASS`; all other checks PASS.
 
 - [ ] **Step 6: Commit**
 
@@ -381,18 +271,18 @@ git commit -m "feat(crease): Pattern.ExtractCreaseAdjacency + VertexPos (union =
 
 ---
 
-### Task 5: `Doc` owns `Creases` + reconciles at its mutation chokepoints
+### Task 4: `Doc.Creases` + the reconcile mutation the tx triggers
 
 **Files:**
 - Modify: `PieceSolver/Doc.cs`
 - Modify: `PieceSolver/MainWindow.xaml.cs` (`RelabelCreases`, one line)
-- Modify: `test/NodeModelTests/NodeModelTests.csproj`, `test/NodeModelTests/Program.cs` (Doc-integration test)
+- Modify: `test/NodeModelTests/NodeModelTests.csproj`, `test/NodeModelTests/Program.cs`
 
 **Interfaces:**
-- Consumes: `CreaseRegistry` (Task 3), `Pattern.ExtractCreaseAdjacency`/`VertexPos` (Task 4), existing `Doc` mutation methods.
-- Produces on `Doc`: ctor `Doc()` constructing `Creases`; `public CreaseRegistry Creases { get; }` (registry over the current `Pattern`); `public void ReconcileCreases()`; a private `RaiseChanged()` = reconcile-then-`Changed`, wired into the four `Changed?.Invoke()` sites; `Rebind` clears `Creases`.
+- Consumes: `CreaseId`, `Crease` (Tasks 1–2), `Pattern.ExtractCreaseAdjacency`/`VertexPos` (Task 3), existing `Doc` mutation methods.
+- Produces on `Doc`: ctor `Doc()`; `public IReadOnlyDictionary<CreaseId, Crease> Creases` (over a private `_creases`); `public void ReconcileCreases()` (the diff — the Doc mutation); a private `RaiseChanged()` (reconcile-then-`Changed`) wired into the four `Changed?.Invoke()` sites; `Rebind` clears `_creases`.
 
-- [ ] **Step 1: Write the failing Doc-integration test** — a piece edit through a real `Doc` tx updates `Doc.Creases`, identity preserved. Append to `test/NodeModelTests/Program.cs`:
+- [ ] **Step 1: Write the failing Doc-integration test** — a piece edit through a real `Doc` tx updates `Doc.Creases`, undo re-derives. Append to `test/NodeModelTests/Program.cs`:
 
 ```csharp
 // in Main():
@@ -400,32 +290,27 @@ DocReconcilesCreasesOnEdit();
 
 static void DocReconcilesCreasesOnEdit()
 {
-    // 2x2 quad grid -> 4 faces; split L/R into pieces 0 and 1 (one seam {0,1}).
     var M = new Plankton.PlanktonMesh();
-    // vertices: a 3x2 grid of points (x in {0,1,2}, y in {0,1}) -> 6 verts
-    for (int x = 0; x <= 2; x++) for (int y = 0; y <= 1; y++) M.Vertices.Add(x, y, 0);
+    for (int x = 0; x <= 2; x++) for (int y = 0; y <= 1; y++) M.Vertices.Add(x, y, 0);   // 3x2 grid -> 6 verts
     int V(int x, int y) => x * 2 + y;
     M.Faces.AddFace(V(0, 0), V(1, 0), V(1, 1), V(0, 1));   // face 0 (left)
     M.Faces.AddFace(V(1, 0), V(2, 0), V(2, 1), V(1, 1));   // face 1 (right)
     var pat = new Pattern(M, null); pat.PieceMap = new int[] { 0, 1 };
     var doc = new Doc(); doc.Rebind(pat); doc.ReconcileCreases();
-    Assert(doc.Creases.Items.ContainsKey(new CreaseId(0, 1)), "seam {0,1} minted");
-    var c01 = doc.Creases.Items[new CreaseId(0, 1)];
+    Assert(doc.Creases.ContainsKey(new CreaseId(0, 1)), "seam {0,1} minted");
+    var c01 = doc.Creases[new CreaseId(0, 1)];
 
-    // move face 1 into piece 0 via a tx -> the two faces are now one piece -> no seam
     using (var tx = doc.OpenTx()) { tx.Apply(new PieceDelta(new System.Collections.Generic.List<Op> { new Op(1, 1, 0) })); tx.Run(); }
     Assert(doc.Creases.Count == 0, "merged -> the seam's Crease destroyed (Doc reconciled on the tx)");
-    // undo -> seam back
     doc.Undo();
-    Assert(doc.Creases.Items.ContainsKey(new CreaseId(0, 1)), "undo re-derives the seam (Doc reconciled on Invert)");
+    Assert(doc.Creases.ContainsKey(new CreaseId(0, 1)), "undo re-derives the seam (Doc reconciled on Invert)");
 }
 ```
 
-- [ ] **Step 2: Expand the test compile set** — `NodeModelTests` needs `Doc`/`Pattern`/`Tx` + Plankton now. Add a Plankton reference and the sources to `NodeModelTests.csproj`:
+- [ ] **Step 2: Expand the test compile set** — `NodeModelTests` needs `Doc`/`Pattern`/`Tx` + Plankton. In `NodeModelTests.csproj`:
 
 ```xml
     <Reference Include="Plankton"><HintPath>..\..\lib\Plankton.dll</HintPath></Reference>
-    <!-- and the compiles (add any further deps the compiler names — all Plankton/BCL): -->
     <Compile Include="..\..\PieceSolver\PieceId.cs" />
     <Compile Include="..\..\PieceSolver\Tx.cs" />
     <Compile Include="..\..\PieceSolver\Pattern.cs" />
@@ -433,97 +318,100 @@ static void DocReconcilesCreasesOnEdit()
     <Compile Include="..\..\src\MeshOps.cs" />
 ```
 
-> **Implementer note:** `Pattern`/`Doc` pull `SolvedPiece.cs`, `UnionFind`, `Commands.cs`?, etc. — add each `<Compile>` the net8 compiler names, all Plankton/BCL. If a GL/WPF type appears, STOP: that means `Doc`/`Pattern` gained a view dependency that shouldn't be there — report it rather than dragging WPF into the test.
+> **Implementer note:** `Pattern`/`Doc` pull further Plankton/BCL deps (`SolvedPiece.cs`, `UnionFind`, …) — add each `<Compile>` the compiler names. If a GL/WPF type appears, STOP and report — `Doc`/`Pattern` should not have a view dependency.
 
-- [ ] **Step 3: Run to verify it fails** — Run: `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release`. Expected: build FAIL — `Doc.Creases` / `Doc.ReconcileCreases` / `Doc()` ctor undefined.
+- [ ] **Step 3: Run to verify it fails** — `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release`. Expected: build FAIL — `Doc.Creases`/`Doc.ReconcileCreases`/`Doc()` undefined.
 
-- [ ] **Step 4: Implement the Doc changes in `PieceSolver/Doc.cs`**
-
-Add the ctor + registry + reconcile (near the `Pieces` property):
+- [ ] **Step 4: Implement the Doc changes in `Doc.cs`** — add near the `Pieces` property:
 
 ```csharp
-public CreaseRegistry Creases { get; }
-public Doc() { Creases = new CreaseRegistry(v => Pattern != null ? Pattern.VertexPos(v) : (0f, 0f, 0f)); }
+readonly System.Collections.Generic.Dictionary<CreaseId, Crease> _creases = new System.Collections.Generic.Dictionary<CreaseId, Crease>();
+public System.Collections.Generic.IReadOnlyDictionary<CreaseId, Crease> Creases => _creases;
+public Doc() { }   // (present so future ctor wiring has a home; the vertexPos closure reads Pattern live below)
 
-// Reconcile the Crease Reals against the current partition (mesh + PieceMap). Public for the non-tx Seed path
-// (RelabelCreases); the tx path reconciles automatically via RaiseChanged.
-public void ReconcileCreases() { if (Pattern != null) Creases.Reconcile(Pattern.ExtractCreaseAdjacency()); }
+// The Doc's response to a partition mutation: bring the derived Reals (today: Creases) back in sync with the
+// Store. A tx mutates PieceMap; this reconciles Doc.Creases from it — mint new {A,B} pairs, update surviving
+// pairs' edge sets IN PLACE (identity preserved), destroy absent pairs. Public for the non-tx Seed path.
+// When more derived Reals land (Splines/Joins), each reconciles here the same way.
+public void ReconcileCreases()
+{
+    if (Pattern == null) return;
+    var adj = Pattern.ExtractCreaseAdjacency();
+    System.Collections.Generic.List<CreaseId> gone = null;
+    foreach (var id in _creases.Keys) if (!adj.ContainsKey(id)) (gone ??= new System.Collections.Generic.List<CreaseId>()).Add(id);
+    if (gone != null) foreach (var id in gone) _creases.Remove(id);
+    foreach (var kv in adj)
+    {
+        if (!_creases.TryGetValue(kv.Key, out var c)) { c = new Crease(kv.Key, v => Pattern.VertexPos(v)); _creases[kv.Key] = c; }
+        c.SetEdges(kv.Value);
+    }
+}
 
-// The single "a mutation completed" fan-out: reconcile the Creases, then notify. Replaces the bare Changed
-// invocations below so every partition change keeps Doc.Creases in lockstep.
+// The single "a mutation completed" fan-out: reconcile derived Reals, then notify. Replaces the bare Changed
+// invocations so every partition change keeps Doc.Creases in lockstep.
 void RaiseChanged() { ReconcileCreases(); Changed?.Invoke(); }
 ```
 
-Replace the four `Changed?.Invoke()` sites with `RaiseChanged()`:
-- `Undo()` (line ~140): `... InvertInternal(d); _redo.Push(d); Record("undo"); RaiseChanged(); }`
-- `Redo()` (line ~141): `... ApplyInternal(d); _undo.Push(d); Record("redo"); RaiseChanged(); }`
-- `ApplyLive(d)` (line ~145): `{ ApplyInternal(d); RaiseChanged(); }`
-- `CloseTx` rollback (line ~162): `if (parts.Count > 0) RaiseChanged();`
+Replace the four `Changed?.Invoke()` sites with `RaiseChanged()`: `Undo()` (~140), `Redo()` (~141), `ApplyLive()` (~145), `CloseTx` rollback (~162: `if (parts.Count > 0) RaiseChanged();`).
 
-Clear the registry on `Rebind` (line ~93), before/with `Pieces.ClearSilent()`:
+Clear the collection on `Rebind` (~93): add `_creases.Clear();` alongside `Pieces.ClearSilent();`.
+
+- [ ] **Step 5: Wire the non-tx Seed path** — in `MainWindow.xaml.cs`, `RelabelCreases()`, after `_doc.Pattern?.Seed();`/`Invalidate();`:
 
 ```csharp
-public void Rebind(Pattern pattern) { _open?.Cancel(); Pattern = pattern; _undo.Clear(); _redo.Clear(); _open = null; Pieces.ClearSilent(); Creases.Clear(); }
+            _doc.ReconcileCreases();   // Seed re-partitioned outside a tx -> reconcile the derived Creases
 ```
 
-- [ ] **Step 5: Wire the non-tx Seed path** — in `PieceSolver/MainWindow.xaml.cs`, `RelabelCreases()`, after `_doc.Pattern?.Seed();` (and its `Invalidate()`), add:
-
-```csharp
-            _doc.ReconcileCreases();   // Seed re-partitioned outside a tx -> reconcile the Crease Reals
-```
-
-- [ ] **Step 6: Run to verify it passes** — Run: `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release`. Expected: `ALL PASS`. Then `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
+- [ ] **Step 6: Run to verify it passes** — `dotnet run --project test/NodeModelTests/NodeModelTests.csproj -c Release` → `ALL PASS`; then `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add PieceSolver/Doc.cs PieceSolver/MainWindow.xaml.cs test/NodeModelTests/NodeModelTests.csproj test/NodeModelTests/Program.cs
-git commit -m "feat(crease): Doc owns Creases; reconcile on tx apply/undo/redo + Seed; Rebind clears + Doc-integration test"
+git commit -m "feat(crease): Doc.Creases + reconcile mutation the tx triggers (apply/undo/redo + Seed) + integration test"
 ```
 
 ---
 
-### Task 6: Re-source the render from `Doc.Creases` (behavior-preserving)
+### Task 5: Re-source the render from `Doc.Creases` (behavior-preserving)
 
 **Files:**
 - Modify: `PieceSolver/MainWindow.xaml.cs` (`RebuildCreaseOverlay`, the `_creaseDirty` upload in `OnRender`)
-- Modify: `PieceSolver/Pattern.cs` (retire `CreaseLines`; keep `CreaseMap` as the propose flood-seed bootstrap)
+- Modify: `PieceSolver/Pattern.cs` (retire `CreaseLines`; keep `CreaseMap` as the propose bootstrap)
 
 **Interfaces:**
-- Consumes: `Doc.Creases` (Task 5), `CreaseRegistry.EdgeCount`/`All` (Task 3), `Crease.Lines`.
-- Produces: `RebuildCreaseOverlay` sets `_creaseCount = _doc.Creases.EdgeCount`; the `OnRender` crease-upload concatenates `_doc.Creases.All`'s `Lines.Value.Segments` and feeds `_renderer.SetCreases(...)`. **`Pattern.CreaseLines` removed;** `Pattern.CreaseMap` retained **only** for the propose bootstrap (`SeedCreaseEdges.Supply` + `Seed.Peek`).
+- Consumes: `Doc.Creases` (Task 4), `Crease.Edges`/`Lines`.
+- Produces: `RebuildCreaseOverlay` sets `_creaseCount` from the `Doc.Creases` edge union; the `OnRender` crease-upload concatenates each `Crease.Lines.Value.Segments`. **`Pattern.CreaseLines` removed;** `Pattern.CreaseMap` kept only for the propose bootstrap.
 
-- [ ] **Step 1: Re-source `RebuildCreaseOverlay`** — replace the `CreaseMap.Value.Count` read:
+- [ ] **Step 1: Re-source `RebuildCreaseOverlay`**
 
 ```csharp
 void RebuildCreaseOverlay()
 {
-    _creaseCount = _doc.Creases?.EdgeCount ?? 0;   // gates ShowCreases + status; now from the Crease Reals
+    int n = 0; if (_doc.Creases != null) foreach (var c in _doc.Creases.Values) n += c.Edges.Count;
+    _creaseCount = n;             // gates ShowCreases + status; now the Crease Reals' edge union
     _creaseDirty = true;
     _gl?.InvalidateVisual();
 }
 ```
 
-- [ ] **Step 2: Re-source the `OnRender` crease upload** — replace the `_doc.Pattern.CreaseLines.Value` read (the `_creaseDirty` block) with a concatenation over the registry:
+- [ ] **Step 2: Re-source the `OnRender` crease upload** (the `_creaseDirty` block):
 
 ```csharp
 if (_creaseDirty && _doc.Creases != null && _renderer != null)
 {
     var pts = new System.Collections.Generic.List<float>();
-    foreach (var c in _doc.Creases.All) { var seg = c.Lines.Value.Segments; if (seg != null) pts.AddRange(seg); }
+    foreach (var c in _doc.Creases.Values) { var seg = c.Lines.Value.Segments; if (seg != null) pts.AddRange(seg); }
     _renderer.SetCreases(pts.ToArray());
     _creaseDirty = false;
 }
 ```
 
-- [ ] **Step 3: Retire `Pattern.CreaseLines`** — in `Pattern.cs`, remove the `CreaseLines` field + `DeriveCreaseLines` + its `AddDownstream`/`CreaseMap.AddDownstream(CreaseLines)` wiring. **Keep** `CreaseMap` + `DeriveCreases` (the propose flood-seed still `Supply`s + `Peek`s it). Add a comment on `CreaseMap` that it is now ONLY the pre-piece propose bootstrap; the rendered creases are `Doc.Creases`.
+- [ ] **Step 3: Retire `Pattern.CreaseLines`** — in `Pattern.cs`, remove the `CreaseLines` field + `DeriveCreaseLines` + `CreaseMap.AddDownstream(CreaseLines)`. **Keep** `CreaseMap` + `DeriveCreases` (the propose flood-seed `Supply`s + `Peek`s it); comment that `CreaseMap` is now ONLY the pre-piece propose bootstrap — the rendered creases are `Doc.Creases`.
 
-- [ ] **Step 4: Grep for stragglers** — Run: `grep -rn "CreaseLines" PieceSolver/`. Expected: zero hits after the removals (fix any remaining consumer to read `Doc.Creases`).
+- [ ] **Step 4: Grep for stragglers** — `grep -rn "CreaseLines" PieceSolver/`. Expected: zero hits (re-source any remaining consumer to `Doc.Creases`).
 
-- [ ] **Step 5: Build**
-
-Run: `dotnet build PieceSolver/PieceSolver.csproj -c Release`
-Expected: `0 Error(s)`. (If `CreaseLines` is referenced elsewhere, Step 4 named it — re-source it.)
+- [ ] **Step 5: Build** — `dotnet build PieceSolver/PieceSolver.csproj -c Release` → `0 Error(s)`.
 
 - [ ] **Step 6: Commit**
 
@@ -534,38 +422,33 @@ git commit -m "feat(crease): render creases from Doc.Creases; retire Pattern.Cre
 
 ---
 
-### Task 7: Verify behavior-preservation in the app (manual launch check)
+### Task 6: Verify behavior-preservation in the app (manual launch check)
 
 **Files:** none.
 
-- [ ] **Step 1: Launch** — `dotnet build PieceSolver/PieceSolver.csproj -c Release`; stop any running instance; run `PieceSolver/bin/Release/net8.0-windows/PieceSolver.exe`.
-
-- [ ] **Step 2: Propose → creases identical.** Import an STL, **Propose creases**, Accept. **Expected:** the crease wires render exactly as before this plan.
-
-- [ ] **Step 3: Edit pieces → creases update by identity.** Paint / carve / merge. **Expected:** crease wires update live to the new boundaries (no orphaned/missing segments); a merge of two adjacent pieces removes that seam; a new adjacency adds one. The reconcile fires via the Doc's tx `RaiseChanged`.
-
-- [ ] **Step 4: Undo/redo → creases revert.** `Ctrl+Z`/`Ctrl+Y`. **Expected:** crease wires track the reverted/reapplied partition exactly (reconcile runs on `Undo`/`Redo`).
-
-- [ ] **Step 5: Load/subdivide/revert → `Doc.Creases` reset then re-derived.** **Expected:** `Rebind` clears the registry; the next propose/`Seed` re-mints — creases correct on the new mesh, no crash.
-
-- [ ] **Step 6: Commit a note** — `git commit --allow-empty -m "chore(crease): Phase 1 (Crease as Doc-owned Real) verified behavior-preserving in app"`
+- [ ] **Step 1: Launch** — build; stop any running instance; run `PieceSolver/bin/Release/net8.0-windows/PieceSolver.exe`.
+- [ ] **Step 2: Propose → creases identical.** Import STL, Propose, Accept. **Expected:** crease wires render exactly as before.
+- [ ] **Step 3: Edit → creases update by identity.** Paint/carve/merge. **Expected:** wires update live; a merge removes that seam, a new adjacency adds one (reconcile via the Doc tx `RaiseChanged`).
+- [ ] **Step 4: Undo/redo → creases revert.** `Ctrl+Z`/`Ctrl+Y`. **Expected:** wires track the reverted partition (reconcile on `Undo`/`Redo`).
+- [ ] **Step 5: Load/subdivide/revert → cleared then re-derived.** **Expected:** `Rebind` clears `Doc.Creases`; next propose/`Seed` re-mints; no crash.
+- [ ] **Step 6:** `git commit --allow-empty -m "chore(crease): Phase 1 (Crease as Doc-owned Real) verified in app"`
 
 ---
 
 ## Self-Review
 
 **Spec coverage (CREASE-REAL.md Phase 1 + §Identity/Lifecycle):**
-- "Crease becomes a Real, owns edge set + lines" → Task 2. ✅
-- "`Doc.Creases` registry (Doc-owned, first-class)" → Task 5 (Doc ctor + `Creases` + reconcile wiring). ✅ *(The chosen ownership — user-approved B: Doc owns it; `ITxAble`/undoable Closed-Weight is Phase 2.)*
-- "Identity = {A,B}, canonical A=lower; modify updates edge set in place" → Tasks 1, 3, 5. ✅
-- "Ops persist by identity (Seed/Carve/Delete/Grow/Merge/DelPiece/Subdivide)" → Task 5: all piece edits funnel through the Doc tx (`ApplyLive`/`Undo`/`Redo` → `RaiseChanged` → reconcile); `Seed` reconciles via `RelabelCreases`; `Subdivide` rebinds → clears → re-derives. ✅ *(Wholesale reconcile, not per-op incremental — same identity result.)*
-- "Interior piece-pair edges only; hull skipped" → Task 4 (`ForEachInteriorEdge`). ✅
-- "Behavior-preserving render" → Task 6 (union of Crease Lines == old union) + Task 7. ✅
-- "Phase 1 no Closed/Weight, nothing to reset" → Global Constraint; stateless reconcile on apply+invert. ✅
-- **`creaseVisual` per-crease colouring (two-thick/one-thin, red→green/blue) is Phase 2** — Task 6 keeps the single monochrome union render. Not a gap. ✅
+- "Crease becomes a Real, owns edge set + lines" → Task 2 (in `Reals/`). ✅
+- "`Doc.Creases` registry (Doc-owned)" → Task 4 — `Doc.Creases` collection; **no `CreaseRegistry` class**; the reconcile is a Doc mutation the tx triggers. ✅
+- "Identity = {A,B}, canonical A=lower; modify updates edge set in place" → Tasks 1, 4. ✅
+- "Ops persist by identity (Seed/Carve/Delete/Grow/Merge/DelPiece/Subdivide)" → all piece edits funnel through the Doc tx (`ApplyLive`/`Undo`/`Redo` → `RaiseChanged` → `ReconcileCreases`); `Seed` reconciles via `RelabelCreases`; `Subdivide` rebinds → clears → re-derives. ✅ *(Wholesale reconcile; same identity result.)*
+- "Interior piece-pair edges only" → Task 3 (`ForEachInteriorEdge`). ✅
+- "Behavior-preserving render" → Task 5 + Task 6. ✅
+- "Phase 1 no Closed/Weight, nothing to reset" → Global Constraint; stateless reconcile. ✅
+- **`creaseVisual` per-crease colouring is Phase 2** — Task 5 keeps the monochrome union render. Not a gap. ✅
 
-**Placeholder scan:** none — code steps have full code; the two "add deps the compiler names" notes are explicit sub-steps, not vague ("add error handling") placeholders; manual steps have exact expected observations.
+**Placeholder scan:** none. The two "add deps the compiler names" notes are explicit sub-steps.
 
-**Type consistency:** `CreaseId(int,int)`/`.A/.B/.Key` (Tasks 1,3,4,5); `Crease(CreaseId, Func<int,(float,float,float)>)`/`.Edges`/`.SetEdges`/`.Lines` (2,3,6); `CreaseRegistry(Func<int,(float,float,float)>)`/`.Reconcile(Dictionary<CreaseId,HashSet<long>>)`/`.Items`/`.All`/`.Count`/`.EdgeCount`/`.Clear` (3,5,6); `Pattern.ExtractCreaseAdjacency()`/`.VertexPos(int)` (4,5); `Doc()`/`Doc.Creases`/`Doc.ReconcileCreases()`/`RaiseChanged()` (5,6). `Op(face,from,to)`/`PieceDelta(List<Op>)` match Tx.cs.
+**Type consistency:** `CreaseId(int,int)`/`.A/.B/.Key` (1,3,4); `Crease(CreaseId, Func<int,(float,float,float)>)`/`.Edges`/`.SetEdges`/`.Lines` (2,4,5); `Pattern.ExtractCreaseAdjacency()`/`.VertexPos(int)` (3,4); `Doc()`/`Doc.Creases` (IReadOnlyDictionary)/`Doc.ReconcileCreases()`/`RaiseChanged()` (4,5). `Op(face,from,to)`/`PieceDelta(List<Op>)` match Tx.cs.
 
-**Sign-off items (all user-approved this session):** (1) Doc owns the registry [B]; (2) wholesale reconcile wired into the Doc's `Changed` fan-out (frozen-path touch approved); (3) `ITxAble` deferred to Phase 2; (4) expanding the two test projects' compile sets (test-only).
+**Sign-off items (all user-approved this session):** (1) Doc owns the collection `Doc.Creases`, no `CreaseRegistry`; (2) the reconcile is a Doc mutation wired into the Doc's `Changed` fan-out (frozen-path touch approved); (3) `Crease`/`CreaseId` in `PieceSolver/Reals/`; (4) `ITxAble` deferred to Phase 2; (5) test-only compile-set expansion.
