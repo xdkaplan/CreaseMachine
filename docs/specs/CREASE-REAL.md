@@ -35,8 +35,12 @@ Pattern.PieceMap (Real)
 - **The Free solve mints the Creases** (identity = the authoring seam edge). Each grows a born-stale `creaseVisual`.
 - `creaseVisual` rots when **either** parent changes: a `SolvedPiece` re-develops (a parent-piece edit), **or** the
   `Crease` is reconciled (boundary changed). The develop chain alone invalidates the visual, even if the crease didn't move.
-- A `Crease` is a Real → it does **not** "rot." A pattern edit **reconciles** it (mint/delete via a tx) or leaves it
-  valid. "Reconcile" = the crease-identity `Status`/gen-guard (deferred). Marking a Crease for reconcile rots its `creaseVisual`.
+- A `Crease` is a Real → **no stale flag.** The **piecer ops** (`Delete`/`Carve`/`Grow`/`Mint`/`Merge`) each explicitly
+  **remove + recreate** the affected `Crease` Reals inside their transaction — there is no "reconcile status." A recreated
+  Crease's `creaseVisual` is born stale; a *surviving* Crease (or the Pattern) calls **`Invalidate()`** (the Real
+  rot-your-children cascade, `Real.cs:19` = `RotDownstream`) to rot its `creaseVisual`. This is **conditional on
+  post-first-solve** — Creases don't exist until the Free solve mints them, so a piecer op *before* the first solve
+  touches no Creases.
 
 ## Phase 1 — Crease becomes a Real (data layer only; no weight, no solve)
 
@@ -46,7 +50,7 @@ Rehome the crease data from the monolithic Pattern Transients into per-`Crease` 
   both *grown from* `PieceMap`.
 - **After:** each `Crease` Real owns its edge(s) + render lines; `Doc.Creases` is the registry. `CreaseMap` / `CreaseLines`
   retire, or become thin derived views that iterate `Doc.Creases`.
-- Free solve mints `Crease`s (identity = authoring seam); a pattern edit reconciles them (**v1: re-mint — see limits**).
+- Free solve mints `Crease`s (identity = authoring seam); the piecer ops remove/recreate them (**v1: blind re-mint — see limits**).
 - **Ships as a behavior-preserving refactor** — creases render identically; they're just Real-owned now. No `CreaseWeight`,
   no `Align`, no gap-close yet. This is the crease-identity promotion, isolated.
 
@@ -72,8 +76,9 @@ Rehome the crease data from the monolithic Pattern Transients into per-`Crease` 
 
 ## v1 limitations / deferred
 
-- **Reconcile = re-mint** on any pattern edit → `CreaseWeight`s **reset**. Durable weights need identity-keyed reconcile
-  (mint-once, carry the weight by authoring-seam identity) — the same crease-identity gateway. Punt the smart reconcile; log it.
+- **Ops recreate → `CreaseWeight`s reset.** v1's piecer ops just remove+recreate the affected Creases, so their weights
+  reset. Durable weights need the ops to *carry the weight over by authoring-seam identity* (mint-match, not blind re-mint)
+  — the crease-identity gateway. Punt it; log it.
 - **`Align` only** — no `Extend` (ruling-extension, the strain-free close for *inset* gaps) in v1, even where applicable.
 - **Jiang isn't built.** `Align` needs the quad/PQ isometric deform (Jiang 2020: diagonal-parallelogram isometry, planar
   via Varignon even for warped quads, accordion-free because it never picks a diagonal). It's a **new engine beside
