@@ -20,12 +20,13 @@ The metaphor lives on the *verbs and handles*; the authored data underneath keep
 | `Doc.Creases` | registry | the tracked list of all `Crease` Reals (parallel to `Doc.Pieces`). |
 | `Crease.Closed` | Real field `[0,1]` | **how much the gap is closed.** `0` = open (default), `1` = the panels meet. The magnitude / "how much." |
 | `Crease.Weight` | Real field `[0,1]` | **the balance** — which side does the closing. `0.5` = symmetric (default), `0` = A-side, `1` = B-side. **Dormant while `Closed = 0`** (nothing to balance when open). |
-| **`lace`** | **Ephemeral** (editor gizmo) | the on-crease authoring widget — **one per crossing**: a V that reaches onto both faces, tipped with the **A** and **B aglets** and crossing at the **hub aglet**. Each side rides its face's *lace line* (perp to that face's normal). Drawn **only while the Crease is selected**. *(Plural **"laces"** is reserved: multiple lace-runs spaced along a long crease's length — future.)* |
-| **`aglet`** | **Ephemeral** | the grab tip on the lace: **A aglet** (green), **B aglet** (blue), **hub aglet** (white). The real UX renders each as a **cylinder** (a simplified aglet) whose axis shows its lace direction. |
-| **`cinch`** | action | tighten a crease toward closed; the **hub aglet cinches** both sides at once. |
+| **`lace`** | **Ephemeral** (editor gizmo) | the on-crease authoring widget — **one per crossing**: a V that reaches onto both faces, tipped with the **A** and **B aglets** and crossing at the **lace handle**. Each side rides its face's *lace line* (perp to that face's normal). Drawn **only while the Crease is selected**. *(Plural **"laces"** is reserved: multiple lace-runs spaced along a long crease's length — future.)* |
+| **`aglet`** | **Ephemeral** | a lace **tip**: **A aglet** (green), **B aglet** (blue) — pull one outward to close / bias that side. The real UX renders each as a **cylinder** (a simplified aglet) whose axis shows its lace direction. |
+| **`lace handle`** | **Ephemeral** | the middle (white) grip where the lace crosses the crease — grab the lace here to **cinch** both sides. **Not** an aglet (an aglet is a tip). |
+| **`cinch`** | action | tighten a crease toward closed; the **lace handle cinches** both sides at once. |
 | **`lacing`** | operation | authoring a crease's closure through its lace (sets `Closed` + `Weight`). *(renames the old `creaseWeighting`.)* |
 | `creaseVisual` | **Transient** (born stale) | the crease's always-on line-state: **two thick lines** when open (gap `>` `tolerance`), **one thin line** when closed (`≤` `tolerance`); coloured **red** (open) → **green/blue** as it closes A/B-biased. Parents: the `Crease` Real + the two `SolvedPiece`s. |
-| **`tolerance`** | **Doc property** | the open↔closed gate. gap `>` tolerance → **open** (two thick lines); `≤` tolerance → **closed** (one thin line; the hub aglet shows its hollow ring). A real distance (material/fab tolerance), not a per-crease value. |
+| **`tolerance`** | **Doc property** | the open↔closed gate. gap `>` tolerance → **open** (two thick lines); `≤` tolerance → **closed** (one thin line; the lace handle shows its hollow ring). A real distance (material/fab tolerance), not a per-crease value. |
 | `Align` | **deferred** deform | the (future) Jiang solve that moves the panels **toward each other** by `Closed`, split by `Weight` (A moves `Closed·(1−Weight)`, B moves `Closed·Weight`) — **not** a pin-to-a-target-seam. Solver-internal, not authored. Out of scope near-term. |
 
 Reuse: `Real`/`Transient`/`Ephemeral`, `Invalidate()` (the Real "rot your children" cascade = `RotDownstream`, `Real.cs:19`),
@@ -54,7 +55,7 @@ Pattern.PieceMap (Real)  ──┐  (propose)
                            │              └─►  creaseVisual (Transient)   two-thick/one-thin vs Doc tolerance; coloured by Closed/Weight
                            └─►  SolvedPiece × 2 (Transient) ──────────────────────────────────────────────────────────────┘
 
-  (the lace + A/B/hub aglets are an Ephemeral editor gizmo over a selected Crease — outside this DAG)
+  (the lace + its A/B aglets + the lace handle are an Ephemeral editor gizmo over a selected Crease — outside this DAG)
 ```
 
 ## Lifecycle — the piecer ops, from propose
@@ -86,17 +87,17 @@ Author and *visualize* the deform state; **no geometry deform yet** (the solve i
 
 - **`Closed` + `Weight`** stored on each `Crease` (Real). They drive `creaseVisual`'s **colour** (red open → green/blue) and its
   **line-state** (two thick → one thin at `tolerance`).
-- **The lace** (Ephemeral) appears **when the Crease is selected**: the two side aglets reaching onto each face + the hub aglet
-  at the crossing. It starts **open** (`Closed = 0`). Two grips, two jobs:
+- **The lace** (Ephemeral) appears **when the Crease is selected**: the two side aglets (A/B) reaching onto each face + the lace
+  handle at the crossing. It starts **open** (`Closed = 0`). Three grips, two jobs:
   - **A / B aglet** — rides its lace line, a real axis in 3D (perp to that face's normal), so it's **directional**: pull
     **outward** to close that side, **inward** to loosen. **Below cinch** the two sides are independent (each closes its own
     side; it transfers to the other only when it reaches the meet). **Once cinched** an aglet **rebalances only** — it shuttles
     `Weight` between A and B, holding the total, so it never reopens.
-  - **Hub aglet** — **cinches both**. A point on the crease has no natural up/down axis in 3D, so the hub is driven by drag
+  - **Lace handle** — **cinches both**. A point on the crease has no natural up/down axis in 3D, so the handle is driven by drag
     **distance** (not a signed axis) → it is **increase-only**: dial the cinch by distance, release commits. The only way to
-    loosen a committed cinch is **double-click the hub aglet** (→ open, `0,0`). The hub aglet renders a **filled disc** while
+    loosen a committed cinch is **double-click the lace handle** (→ open, `0,0`). The lace handle renders a **filled disc** while
     there's slack, a **hollow ring** once closed.
-  - *Authoring flow:* rough in with the A/B aglets, then cinch home with the hub — "how much" and "which side" land on two
+  - *Authoring flow:* rough in with the A/B aglets, then cinch home with the lace handle — "how much" and "which side" land on two
     distinct motions.
 - **Commit:** mouseup writes `Closed`/`Weight` in one transaction; the colour + line-state are `= f(Closed, Weight, tolerance)`,
   live. **No solve → no warm/cold-drift concern this phase.**
