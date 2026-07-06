@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
 using OpenTK.Mathematics;
+using Plankton;
 
 namespace PieceSolver
 {
@@ -313,7 +314,7 @@ namespace PieceSolver
             if (_growTouched == null) return false;
             var map = _host.Pattern.PieceMap;
             bool added = false;
-            foreach (int f in _host.Pattern.FacesUnderBrush(center, _host.BrushWorldRadius))
+            foreach (int f in _host.Pattern.FacesUnderBrush(new PlanktonXYZ(center.X, center.Y, center.Z), _host.BrushWorldRadius))
                 if (map != null && f >= 0 && f < map.Length && !Selected(map[f]) && _growTouched.Add(f)) added = true;
             return added;
         }
@@ -334,7 +335,7 @@ namespace PieceSolver
         {
             if (_touched == null) return false;
             bool changed = false;
-            foreach (int f in _host.Pattern.FacesUnderBrush(center, _host.BrushWorldRadius))
+            foreach (int f in _host.Pattern.FacesUnderBrush(new PlanktonXYZ(center.X, center.Y, center.Z), _host.BrushWorldRadius))
                 if (_touched.Add(f)) changed = true;
             return changed;
         }
@@ -344,7 +345,7 @@ namespace PieceSolver
         {
             if (_selTouched == null) return false;
             bool changed = false;
-            foreach (int f in _host.Pattern.FacesUnderBrush(center, _host.BrushWorldRadius))
+            foreach (int f in _host.Pattern.FacesUnderBrush(new PlanktonXYZ(center.X, center.Y, center.Z), _host.BrushWorldRadius))
                 if (_selTouched.Add(f)) changed = true;
             return changed;
         }

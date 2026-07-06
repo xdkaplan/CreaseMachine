@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using OpenTK.Mathematics;
 using Plankton;
 using CreaseMachine;
 
@@ -491,7 +490,7 @@ namespace PieceSolver
 
         // The faces whose centroid is within `radius` of `center`. The shared footprint loop behind Paint
         // (which reassigns them) and the remove gesture's Mark (which accumulates them) — invoked per dab.
-        public IEnumerable<int> FacesUnderBrush(Vector3 center, double radius)
+        public IEnumerable<int> FacesUnderBrush(PlanktonXYZ center, double radius)
         {
             if (_mesh == null) yield break;
             var P = _mesh;
@@ -501,8 +500,10 @@ namespace PieceSolver
             {
                 if (P.Faces[f].IsUnused) continue;
                 int[] fv = P.Faces.GetFaceVertices(f); if (fv.Length != 3) continue;
-                Vector3 c = (BV(P, fv[0]) + BV(P, fv[1]) + BV(P, fv[2])) * (1f / 3f);
-                if ((c - center).LengthSquared <= R2) yield return f;
+                PlanktonXYZ a = BV(P, fv[0]), b = BV(P, fv[1]), c2 = BV(P, fv[2]);
+                float cx = (a.X + b.X + c2.X) / 3f, cy = (a.Y + b.Y + c2.Y) / 3f, cz = (a.Z + b.Z + c2.Z) / 3f;
+                float dx = cx - center.X, dy = cy - center.Y, dz = cz - center.Z;
+                if (dx * dx + dy * dy + dz * dz <= R2) yield return f;
             }
         }
 
@@ -510,6 +511,6 @@ namespace PieceSolver
 
         public static long EdgeKey(int a, int b) { int lo = Math.Min(a, b), hi = Math.Max(a, b); return ((long)lo << 32) | (uint)hi; }
         static int DictGet(Dictionary<int, int> d, int k) => d.TryGetValue(k, out var v) ? v : 0;
-        static Vector3 BV(PlanktonMesh P, int i) { var v = P.Vertices[i]; return new Vector3((float)v.X, (float)v.Y, (float)v.Z); }
+        static PlanktonXYZ BV(PlanktonMesh P, int i) { var v = P.Vertices[i]; return new PlanktonXYZ((float)v.X, (float)v.Y, (float)v.Z); }
     }
 }
