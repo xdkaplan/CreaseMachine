@@ -26,7 +26,7 @@ namespace PieceSolver
         // (with Anchor=0 + Scale on, LM develops to relErr ~0 with no shrink, headless-verified). Fair =
         // legacy uniform-Laplacian (shrinks; unneeded under LM - prefer the non-shrinking Smoother below).
         // Anchor = optional dense point-to-point faithfulness pin to the original; 0 = off (default).
-        double _isoWeight = 10.0, _anchorWeight = 0.0, _scaleWeight = 10.0, _bendWeight = 0.6;   // default = preset D  (FairWeight abandoned — hardcoded 0)
+        double _isoWeight = 10.0, _anchorWeight = 0.05, _scaleWeight = 10.0, _bendWeight = 0.0;   // default = preset B  (FairWeight abandoned — hardcoded 0). Was preset D (anchor 0 + plain bend 0.6), which collapses near-developable strips to slivers — see the sphere develop study.
         // Post-LM smoother (IsometricSmoothers): 0 None, 1 Tangential, 2 Taubin. Non-shrinking strain
         // distributors / de-bucklers applied as a filter after each LM step (boundary vertices pinned).
         // None suffices for the near-developable test patches; the smoothers are insurance for buckling-
@@ -77,7 +77,7 @@ namespace PieceSolver
 
         // Bend mode: true = DIFFERENTIAL (preserve original curvature, low-drift; presets B/C). false = PLAIN
         // (drive toward smoothest -> a single entirely-developable patch; the Paper preset D, free deformation).
-        bool _bendDiff = false;   // default = preset D (plain bending -> single entirely-developable patch)
+        bool _bendDiff = true;    // default = preset B (differential bending; moot while BendWeight=0, set so toggling bend on stays preset-B behaviour)
         public bool BendDiff { get => _bendDiff; set => Set(ref _bendDiff, value); }
 
         // ---- Fabrication GO knobs (top-level UI; raw solver weights live under Advanced) ----
