@@ -1393,6 +1393,7 @@ namespace PieceSolver
                 }
 
                 var pc = comps[c];
+                var pcRaw = new PlanktonMesh(pc);   // pre-develop geometry, kept for the Dev2PQ subdivide-retry path below
                 if (!Bff.TryFlatten(pc, out var flat, out var log)) { if (!string.IsNullOrWhiteSpace(log)) _bakeLog.Add("panel " + c + ": " + log.TrimEnd()); continue; }
                 var pin = new bool[pc.Vertices.Count]; int np = 0;
                 for (int local = 0; local < vmap.Length && local < pin.Length; local++)
@@ -1410,7 +1411,32 @@ namespace PieceSolver
                     for (int lv = 0; lv < vmap.Length && lv < pc.Vertices.Count; lv++)
                     { int u = vmap[lv]; if (u >= 0 && u < _ribbonUnweldVMap.Length) { var q = pc.Vertices[lv]; dev[_ribbonUnweldVMap[u]] = new float[] { (float)q.X, (float)q.Y, (float)q.Z }; } }
                 PlanktonMesh pr = pc;
-                if (Dev2PQ.TryDev2PQ(pc, 5000, out var pq, out var pqlog)) { pr = pq; pqCount++; }
+                // Dev2PQ needs a patch with INTERIOR vertices to build its ruling field; a degenerate 1-row painted
+                // strip (0 interior verts) crashes it (exit 3). Rather than climb a crash ladder (every sub0/sub1
+                // attempt on such a strip just spawns dev2pq.exe to abort + burns a wasted re-develop), we check for
+                // interior verts up front and, when there are none, jump STRAIGHT to the measured floor (sub PQ_FLOOR):
+                // one subdivide + re-develop + one Dev2PQ call. Non-degenerate pieces try as-is first (chunky painted
+                // pieces work at sub0). On failure -> flat fallback (pr = pc). The flat layout + seam-ribbon dev map
+                // stay keyed to pc; only the 3D result (pr) uses the finer mesh. PQ_FLOOR=2 is empirical — see
+                // project_dev2pq_input; revisit if a piece logs "failed" (it may need one more level).
+                const int PQ_FLOOR = 2;
+                int interior = 0;
+                for (int v = 0; v < pc.Vertices.Count; v++) if (!pc.Vertices[v].IsUnused && !pc.Vertices.IsBoundary(v)) interior++;
+                PlanktonMesh pqIn = pc; int pqSubs = 0; PlanktonMesh pq = null; string pqlog = null;
+                bool pqOk = interior > 0 && Dev2PQ.TryDev2PQ(pc, 5000, out pq, out pqlog);   // non-degenerate: try as-is
+                if (!pqOk && sw.ElapsedMilliseconds < budgetMs && !_bakeToken.IsCancellationRequested)
+                {
+                    var fine = new PlanktonMesh(pcRaw);
+                    for (int s = 0; s < PQ_FLOOR; s++) fine = CreaseMachine.MeshOps.UniformSubdivide(fine);
+                    if (Bff.TryFlatten(fine, out var fflat, out _))
+                    {
+                        DevelopComponent(fine, fflat, null, target, sw, budgetMs);   // re-develop the finer copy (preset weights)
+                        pqIn = fine; pqSubs = PQ_FLOOR;
+                        pqOk = Dev2PQ.TryDev2PQ(pqIn, 5000, out pq, out pqlog);
+                    }
+                }
+                if (pqOk) { pr = pq; pqCount++; }
+                if (pqSubs > 0) _bakeLog.Add("panel " + c + ": Dev2PQ subdivide x" + pqSubs + " (" + pqIn.Vertices.Count + "v) -> " + (pqOk ? "ok" : "failed"));
                 if (!string.IsNullOrWhiteSpace(pqlog)) _bakeLog.Add("panel " + c + ": " + pqlog.TrimEnd());
                 sp?.Bake(pr, flat, dev, h, e);   // cache 3D result + flat + dev map + input hash + strain
                 results.Add(pr);
