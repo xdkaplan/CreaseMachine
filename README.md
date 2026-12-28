@@ -13,6 +13,8 @@ I've been unable to resolve them so far. https://youtu.be/uj7UTQ_s8sA?t=97 taunt
 This is multi-core parallel, and has a tendency to eat all processing power.
 Disabling "Running" will freeze all calculations.
 
+Note: I figure nobody is checking this repo, and my own development of this tool has meandered away from grasshopper. If you find this work curious, feel free to reach out to me directly. I'm assuming nobody is testing this -- it's only discoverable from one comment on mcneel's discourse.
+
 ## The `CreaseMachine` component
 
 Category: **Mesh → CreaseMachine**.
