@@ -1429,14 +1429,17 @@ namespace PieceSolver
                 + "  worst strain " + worst.ToString("0.###") + "%  (" + outVerts + " verts)";
         }
 
-        // Build the seam-gap ribbon: for each authoring seam edge (a,b) shared by pieces P,Q, a quad bridging
-        // P's developed edge to Q's (two tris), from each piece's cached per-authoring-vertex dev map. Returns
-        // flat triangle positions (xyz), drawn flat Red 2; self-hiding where the seam closes. (SEAM-GAP-RIBBON.md)
+        // Build the seam-gap "lacing": for each authoring seam edge (a,b) shared by pieces P,Q, two stitches
+        // spanning the gap — P's copy of a vertex to Q's copy of the SAME vertex (Aa–Ba at a, Ab–Bb at b),
+        // from each piece's cached per-authoring-vertex dev map. The quad's other two borders (each piece's
+        // developed seam edge) lie ON the panels, so they're omitted — only the cross-gap rungs are drawn,
+        // as GL_LINES vertex pairs, flat Red 2; self-hiding (zero-length) where the seam closes. (SEAM-GAP-RIBBON.md)
         float[] BuildSeamRibbon()
         {
             var auth = _ribbonAuthoring; var pat = _doc.Pattern; var pieceMap = pat?.PieceMap;
             if (auth == null || pat == null || pieceMap == null) return null;
             var pos = new System.Collections.Generic.List<float>();
+            void Edge(float[] p, float[] q) { pos.AddRange(p); pos.AddRange(q); }
             CreaseMachine.MeshOps.ForEachInteriorEdge(auth, (f1, f2, a, b) =>
             {
                 int pa = (f1 < pieceMap.Length) ? pieceMap[f1] : 0, pb = (f2 < pieceMap.Length) ? pieceMap[f2] : 0;
@@ -1445,8 +1448,8 @@ namespace PieceSolver
                 if (dA == null || dB == null) return;
                 if (!dA.TryGetValue(a, out var Aa) || !dA.TryGetValue(b, out var Ab)
                     || !dB.TryGetValue(a, out var Ba) || !dB.TryGetValue(b, out var Bb)) return;
-                pos.AddRange(Aa); pos.AddRange(Ab); pos.AddRange(Bb);   // quad [Aa,Ab,Bb,Ba] -> two tris
-                pos.AddRange(Aa); pos.AddRange(Bb); pos.AddRange(Ba);
+                // cross-gap stitches only: vertex a (A's copy ↔ B's copy), vertex b (A's copy ↔ B's copy)
+                Edge(Aa, Ba); Edge(Ab, Bb);
             });
             return pos.Count > 0 ? pos.ToArray() : null;
         }

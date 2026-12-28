@@ -51,7 +51,7 @@ namespace PieceSolver
         public bool ShowCreases = false;                                  // overlay proposed piece-boundary creases
         public Vector3 CreaseColor = OpenColor.Gray7;   // open-color Gray 7 (#495057)
         int _creaseVao, _creaseVbo, _creaseCount;                         // GL_LINES buffer for proposed creases
-        int _ribbonVao, _ribbonVbo, _ribbonVboNrm, _ribbonCount;          // filled-triangle buffer (pos + face normals) for the seam-gap ribbon
+        int _ribbonVao, _ribbonVbo, _ribbonCount;                         // GL_LINES buffer (pos) for the seam-gap wireframe
         public bool ShowSeamGaps = true;                                  // overlay the red seam-gap ribbon (Free-float developed view)
         public Vector3 SeamGapColor = OpenColor.Red2;                     // open-color Red 2 (#ffc9c9) — the error colour
 
@@ -513,32 +513,18 @@ void main() {
             GL.BindVertexArray(0);
         }
 
-        // Upload the seam-gap ribbon (flat triangle positions, xyz triples). Drawn filled + flat Red 2 in Draw().
+        // Upload the seam-gap ribbon (GL_LINES position pairs, xyz triples). Drawn as a flat Red 2 wireframe in Draw().
         public void SetSeamRibbon(float[] posF)
         {
             EnsureProgram();
             _ribbonCount = posF == null ? 0 : posF.Length / 3;
             if (_ribbonCount == 0) return;
-            // Flat per-triangle face normals (replicated to the 3 verts) so the ribbon shades via the matcap path.
-            var nrm = new float[posF.Length];
-            for (int t = 0; t + 8 < posF.Length; t += 9)
-            {
-                float ux = posF[t + 3] - posF[t], uy = posF[t + 4] - posF[t + 1], uz = posF[t + 5] - posF[t + 2];
-                float vx = posF[t + 6] - posF[t], vy = posF[t + 7] - posF[t + 1], vz = posF[t + 8] - posF[t + 2];
-                float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-                float len = (float)System.Math.Sqrt(nx * nx + ny * ny + nz * nz); if (len > 1e-20f) { nx /= len; ny /= len; nz /= len; }
-                for (int k = 0; k < 3; k++) { nrm[t + k * 3] = nx; nrm[t + k * 3 + 1] = ny; nrm[t + k * 3 + 2] = nz; }
-            }
-            if (_ribbonVao == 0) { _ribbonVao = GL.GenVertexArray(); _ribbonVbo = GL.GenBuffer(); _ribbonVboNrm = GL.GenBuffer(); }
+            if (_ribbonVao == 0) { _ribbonVao = GL.GenVertexArray(); _ribbonVbo = GL.GenBuffer(); }
             GL.BindVertexArray(_ribbonVao);
             GL.BindBuffer(BufferTarget.ArrayBuffer, _ribbonVbo);
             GL.BufferData(BufferTarget.ArrayBuffer, posF.Length * sizeof(float), posF, BufferUsageHint.DynamicDraw);
             GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
             GL.EnableVertexAttribArray(0);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, _ribbonVboNrm);
-            GL.BufferData(BufferTarget.ArrayBuffer, nrm.Length * sizeof(float), nrm, BufferUsageHint.DynamicDraw);
-            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 3 * sizeof(float), 0);
-            GL.EnableVertexAttribArray(1);
             GL.BindVertexArray(0);
         }
 
@@ -630,16 +616,17 @@ void main() {
                 GL.DrawArrays(PrimitiveType.Lines, 0, _creaseCount);
                 GL.LineWidth(1f);
             }
-            // Seam-gap ribbon (SEAM-GAP-RIBBON.md): filled red quads bridging Free-float seam gaps. Flat Red 2,
-            // depth-tested (occludes correctly), double-sided (face culling is off) — self-hiding where seams close.
+            // Seam-gap ribbon (SEAM-GAP-RIBBON.md): a flat Red 2 WIREFRAME bridging Free-float seam gaps — each
+            // gap quad's 4 border edges as GL_LINES. Depth-tested (the mesh occludes the far side); self-hiding
+            // where seams close.
             if (ShowSeamGaps && _ribbonCount > 0)
             {
                 GL.BindVertexArray(_ribbonVao);
-                GL.Uniform1(_uEdge, 0);        // shade through the matcap/Shine path (the pieces' material look)
-                GL.Uniform1(_uUseFaceN, 0);    // use the supplied per-vertex face normal
-                GL.Uniform3(_uTint, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);   // tint the shaded surface Red 2
-                GL.DrawArrays(PrimitiveType.Triangles, 0, _ribbonCount);
-                GL.Uniform3(_uTint, 1f, 1f, 1f);
+                GL.Uniform1(_uEdge, 1);        // flat edge colour (no shading), like the seam / crease overlays
+                GL.Uniform3(_uEdgeColor, SeamGapColor.X, SeamGapColor.Y, SeamGapColor.Z);
+                GL.LineWidth(2f);
+                GL.DrawArrays(PrimitiveType.Lines, 0, _ribbonCount);
+                GL.LineWidth(1f);
             }
             GL.BindVertexArray(0);
         }
